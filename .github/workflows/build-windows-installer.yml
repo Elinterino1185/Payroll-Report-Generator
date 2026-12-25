@@ -45,11 +45,15 @@ jobs:
             Get-ChildItem desktop/release/latest.yml
           ) | ForEach-Object { $_.FullName }
 
-          gh release view $tag 2>$null | Out-Null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $files --title "Payroll Reports Generator $tag" --notes "Automated Windows desktop build ($tag)" --latest
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = 'Stop'
+
+          if (-not $releaseExists) {
+            gh release create $tag @files --title "Payroll Reports Generator $tag" --notes "Automated Windows desktop build ($tag)" --latest
           } else {
-            gh release upload $tag $files --clobber
+            gh release upload $tag @files --clobber
           }
 
       - name: Upload Windows One-Click Installer (.exe)

@@ -27,6 +27,7 @@
     }
   ],
   "win": {
+    "artifactName": "Payroll-Reports-Generator-Setup-${version}.${ext}",
     "target": [
       {
         "target": "nsis",
@@ -41,7 +42,6 @@
     "runAfterFinish": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "Payroll Reports Generator",
-    "artifactName": "Payroll-Reports-Generator-Setup-${version}.${ext}"
+    "shortcutName": "Payroll Reports Generator"
   }
 }
