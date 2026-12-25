@@ -65,7 +65,7 @@ async function startLocalBackend() {
   const port = await findAvailablePort();
   const isPackaged = app.isPackaged;
   const serverEntry = isPackaged
-    ? path.join(process.resourcesPath, 'server.mjs')
+    ? path.join(__dirname, 'server.mjs')
     : path.resolve(__dirname, '..', 'server.js');
   const distPath = isPackaged
     ? path.join(process.resourcesPath, 'app-dist')

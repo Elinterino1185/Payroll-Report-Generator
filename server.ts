@@ -5,6 +5,17 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import {
+  deleteSqliteHistorySnapshot,
+  exportSqliteDatabaseBuffer,
+  importSqliteDatabaseBuffer,
+  initSqliteStore,
+  loadAllSqliteState,
+  saveAllSqliteSheets,
+  saveSqliteMonthSheets,
+  saveSqliteWorkspace,
+  upsertSqliteHistorySnapshot,
+} from './serverSqlite';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -680,6 +691,213 @@ app.post('/api/auth/forgot/reset', async (req: Request, res: Response) => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// SQLite Persistence API (protected by administrator Bearer session)
+// ---------------------------------------------------------------------------
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+app.get('/api/db/state', requireAdminAuth, async (_req: Request, res: Response) => {
+  try {
+    const state = await loadAllSqliteState();
+    res.json(state);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to load SQLite database state.',
+    });
+  }
+});
+
+app.put('/api/db/workspace', requireAdminAuth, async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as {
+      employees?: unknown;
+      settings?: unknown;
+      dataSetStartRow?: unknown;
+      dataSetEndRow?: unknown;
+    };
+
+    if (body.employees !== undefined && !Array.isArray(body.employees)) {
+      res.status(400).json({ error: 'Invalid employees list.' });
+      return;
+    }
+    if (body.settings !== undefined && !isPlainObject(body.settings)) {
+      res.status(400).json({ error: 'Invalid school settings payload.' });
+      return;
+    }
+    if (
+      body.dataSetStartRow !== undefined &&
+      (typeof body.dataSetStartRow !== 'number' ||
+        !Number.isInteger(body.dataSetStartRow) ||
+        body.dataSetStartRow < 1 ||
+        body.dataSetStartRow > 10000)
+    ) {
+      res.status(400).json({ error: 'Invalid DataSet start row.' });
+      return;
+    }
+    if (
+      body.dataSetEndRow !== undefined &&
+      body.dataSetEndRow !== null &&
+      (typeof body.dataSetEndRow !== 'number' ||
+        !Number.isInteger(body.dataSetEndRow) ||
+        body.dataSetEndRow < 1 ||
+        body.dataSetEndRow > 100000)
+    ) {
+      res.status(400).json({ error: 'Invalid DataSet end row.' });
+      return;
+    }
+
+    const dbStats = await saveSqliteWorkspace({
+      employees: body.employees as unknown[] | undefined,
+      settings: body.settings as Record<string, unknown> | undefined,
+      dataSetStartRow: body.dataSetStartRow as number | undefined,
+      dataSetEndRow: body.dataSetEndRow as number | null | undefined,
+    });
+    res.json({ ok: true, dbStats });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to save workspace to SQLite.',
+    });
+  }
+});
+
+app.put('/api/db/sheets', requireAdminAuth, async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as {
+      monthKey?: unknown;
+      monthSheets?: unknown;
+      sheetsByMonth?: unknown;
+    };
+
+    if (typeof body.monthKey === 'string') {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(body.monthKey)) {
+        res.status(400).json({ error: 'Invalid monthKey format (expected YYYY-MM).' });
+        return;
+      }
+      if (!isPlainObject(body.monthSheets)) {
+        res.status(400).json({ error: 'Invalid monthSheets payload.' });
+        return;
+      }
+      const dbStats = await saveSqliteMonthSheets(body.monthKey, body.monthSheets);
+      res.json({ ok: true, dbStats });
+      return;
+    }
+
+    if (isPlainObject(body.sheetsByMonth)) {
+      const dbStats = await saveAllSqliteSheets(
+        body.sheetsByMonth as Record<string, Record<string, unknown>>
+      );
+      res.json({ ok: true, dbStats });
+      return;
+    }
+
+    res.status(400).json({ error: 'Provide either monthKey + monthSheets or sheetsByMonth.' });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to save DTR sheets to SQLite.',
+    });
+  }
+});
+
+app.post('/api/db/history', requireAdminAuth, async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as { snapshot?: unknown };
+    const snap = isPlainObject(body.snapshot) ? body.snapshot : null;
+    if (
+      !snap ||
+      typeof snap.id !== 'string' ||
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(snap.id) ||
+      typeof snap.title !== 'string' ||
+      !snap.title.trim() ||
+      typeof snap.month !== 'number' ||
+      !Number.isInteger(snap.month) ||
+      snap.month < 1 ||
+      snap.month > 12 ||
+      typeof snap.year !== 'number' ||
+      !Number.isInteger(snap.year) ||
+      snap.year < 2000 ||
+      snap.year > 2100 ||
+      typeof snap.createdAt !== 'string' ||
+      typeof snap.updatedAt !== 'string' ||
+      !Array.isArray(snap.employees)
+    ) {
+      res.status(400).json({ error: 'Invalid report history snapshot payload.' });
+      return;
+    }
+
+    const dbStats = await upsertSqliteHistorySnapshot({
+      ...snap,
+      id: snap.id,
+      title: snap.title.trim(),
+      month: snap.month,
+      year: snap.year,
+      note: typeof snap.note === 'string' ? snap.note : undefined,
+      autoSaved: Boolean(snap.autoSaved),
+      createdAt: snap.createdAt,
+      updatedAt: snap.updatedAt,
+    });
+    res.json({ ok: true, dbStats });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to save report history snapshot.',
+    });
+  }
+});
+
+app.delete('/api/db/history/:id', requireAdminAuth, async (req: Request, res: Response) => {
+  try {
+    const rawId = String(req.params.id || '');
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+      res.status(400).json({ error: 'Invalid snapshot ID.' });
+      return;
+    }
+    const dbStats = await deleteSqliteHistorySnapshot(rawId);
+    res.json({ ok: true, dbStats });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to delete snapshot from SQLite.',
+    });
+  }
+});
+
+app.get('/api/db/export-file', requireAdminAuth, async (_req: Request, res: Response) => {
+  try {
+    const { buffer, fileName } = await exportSqliteDatabaseBuffer();
+    res.setHeader('Content-Type', 'application/x-sqlite3');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to export SQLite database.',
+    });
+  }
+});
+
+app.post('/api/db/import-file', requireAdminAuth, async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as { fileBase64?: unknown };
+    if (typeof body.fileBase64 !== 'string' || !body.fileBase64.trim()) {
+      res.status(400).json({ error: 'Missing SQLite database file payload.' });
+      return;
+    }
+    const raw = body.fileBase64.trim();
+    const cleanB64 = raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw;
+    const buffer = Buffer.from(cleanB64, 'base64');
+    if (buffer.length > 25 * 1024 * 1024) {
+      res.status(413).json({ error: 'SQLite database file must be 25 MB or smaller.' });
+      return;
+    }
+    const dbStats = await importSqliteDatabaseBuffer(buffer);
+    res.json({ ok: true, dbStats });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Could not import SQLite database file.',
+    });
+  }
+});
+
 interface ParseDtrRequestBody {
   fileBase64?: string;
   mimeType?: string;
@@ -1132,6 +1350,7 @@ app.use(
 );
 
 async function startServer() {
+  await initSqliteStore(ADMIN_AUTH_DIR);
   const hasBuiltDist = fs.existsSync(path.join(distDir, 'index.html'));
   const serveStatic = isProduction || (process.env.NODE_ENV !== 'development' && hasBuiltDist && path.basename(__filename) === 'server.js');
 

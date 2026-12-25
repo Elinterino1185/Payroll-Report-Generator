@@ -5,19 +5,17 @@
   "directories": {
     "output": "release"
   },
+  "asar": false,
   "files": [
     "main.cjs",
     "preload.cjs",
-    "package.json"
+    "package.json",
+    "server.mjs"
   ],
   "extraResources": [
     {
       "from": "../dist",
       "to": "app-dist"
-    },
-    {
-      "from": "../server.js",
-      "to": "server.mjs"
     }
   ],
   "win": {

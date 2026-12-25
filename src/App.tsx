@@ -77,6 +77,18 @@ import {
   loadReportHistory,
   saveReportHistory,
 } from './utils/reportHistory';
+import {
+  deleteHistorySnapshotFromSqlite,
+  downloadSqliteDatabaseFile,
+  fetchSqliteState,
+  saveHistorySnapshotToSqlite,
+  SqliteDbStats,
+  SqliteStatePayload,
+  syncAllSheetsToSqlite,
+  syncMonthSheetsToSqlite,
+  syncWorkspaceToSqlite,
+  uploadSqliteDatabaseFile,
+} from './utils/sqliteClient';
 
 const STORAGE_EMPLOYEES = 'ledgerscript_dtr_employees_v1';
 const STORAGE_SHEETS = 'ledgerscript_dtr_sheets_v1';
@@ -197,6 +209,12 @@ export default function App() {
   );
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
 
+  // SQLite database state & hydration flags
+  const [dbStats, setDbStats] = useState<SqliteDbStats | null>(null);
+  const sqliteHydratedRef = useRef(false);
+  const skipNextWorkspaceSyncRef = useRef(false);
+  const skipNextSheetsSyncRef = useRef(false);
+
   // Upload lock modal state for DataSet uploads initiated via hidden App input
   const [dsModalOpen, setDsModalOpen] = useState(false);
   const [dsModalBusy, setDsModalBusy] = useState(false);
@@ -217,6 +235,8 @@ export default function App() {
     let active = true;
     setOnUnauthorizedHandler(() => {
       if (!active) return;
+      sqliteHydratedRef.current = false;
+      setDbStats(null);
       setAuthAuthenticated(false);
       setAdminUsername('');
     });
@@ -338,6 +358,140 @@ export default function App() {
     [sheetsByMonth, monthKey]
   );
 
+  const applySqliteState = (state: SqliteStatePayload) => {
+    setDbStats(state.dbStats);
+    skipNextWorkspaceSyncRef.current = true;
+    skipNextSheetsSyncRef.current = true;
+
+    if (Array.isArray(state.employees)) {
+      const cleanEmployees = isLegacyDemoRoster(state.employees)
+        ? []
+        : state.employees;
+      setEmployees(cleanEmployees);
+      setActiveWorksheetEmployeeId((prev) =>
+        cleanEmployees.some((e) => e.id === prev)
+          ? prev
+          : cleanEmployees[0]?.id || ''
+      );
+    }
+    if (state.settings && typeof state.settings === 'object') {
+      setSettings({
+        ...DEFAULT_SCHOOL_SETTINGS,
+        ...state.settings,
+        holidaysByMonth:
+          state.settings.holidaysByMonth &&
+          typeof state.settings.holidaysByMonth === 'object'
+            ? state.settings.holidaysByMonth
+            : DEFAULT_SCHOOL_SETTINGS.holidaysByMonth,
+      });
+    }
+    if (typeof state.dataSetStartRow === 'number' && state.dataSetStartRow >= 1) {
+      setDataSetStartRow(state.dataSetStartRow);
+    }
+    if (state.dataSetEndRow !== undefined) {
+      setDataSetEndRow(state.dataSetEndRow);
+    }
+    if (state.sheetsByMonth && typeof state.sheetsByMonth === 'object') {
+      setSheetsByMonth(state.sheetsByMonth);
+    }
+    if (Array.isArray(state.history)) {
+      setHistoryItems(state.history);
+      saveReportHistory(state.history);
+    }
+    setUndoStacks({});
+    setActiveHistoryId(null);
+  };
+
+  // Load persisted data from SQLite after admin sign-in (migrating browser data once if DB is empty)
+  useEffect(() => {
+    if (!authAuthenticated) {
+      sqliteHydratedRef.current = false;
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const state = await fetchSqliteState();
+        if (cancelled) return;
+
+        if (state.hasData) {
+          applySqliteState(state);
+          sqliteHydratedRef.current = true;
+          return;
+        }
+
+        // First-run automatic migration from localStorage into SQLite
+        let latestStats = state.dbStats;
+        latestStats = await syncWorkspaceToSqlite({
+          employees,
+          settings,
+          dataSetStartRow,
+          dataSetEndRow,
+        });
+        if (Object.keys(sheetsByMonth).length > 0) {
+          latestStats = await syncAllSheetsToSqlite(sheetsByMonth);
+        }
+        for (const snap of [...historyItems].reverse()) {
+          latestStats = await saveHistorySnapshotToSqlite(snap);
+        }
+        if (cancelled) return;
+        setDbStats(latestStats);
+        sqliteHydratedRef.current = true;
+
+        if (
+          employees.length > 0 ||
+          Object.keys(sheetsByMonth).length > 0 ||
+          historyItems.length > 0
+        ) {
+          showToast('Migrated existing payroll data into SQLite database');
+        }
+      } catch {
+        // Keep working offline/browser-cache seamlessly if SQLite API is unreachable
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authAuthenticated]);
+
+  // Debounced autosave of workspace metadata & employee roster to SQLite
+  useEffect(() => {
+    if (!authAuthenticated || !sqliteHydratedRef.current) return;
+    if (skipNextWorkspaceSyncRef.current) {
+      skipNextWorkspaceSyncRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void syncWorkspaceToSqlite({
+        employees,
+        settings,
+        dataSetStartRow,
+        dataSetEndRow,
+      })
+        .then((stats) => setDbStats(stats))
+        .catch(() => {});
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [authAuthenticated, employees, settings, dataSetStartRow, dataSetEndRow]);
+
+  // Debounced autosave of active month's DTR worksheets to SQLite
+  useEffect(() => {
+    if (!authAuthenticated || !sqliteHydratedRef.current) return;
+    if (skipNextSheetsSyncRef.current) {
+      skipNextSheetsSyncRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void syncMonthSheetsToSqlite(monthKey, activeMonthSheets)
+        .then((stats) => setDbStats(stats))
+        .catch(() => {});
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [authAuthenticated, monthKey, activeMonthSheets]);
+
   const summaries = useMemo(
     () =>
       employees.map((emp) =>
@@ -373,10 +527,10 @@ export default function App() {
     setHistoryItems((prev) => {
       const next = updater(prev);
       const { saved, storedItems } = saveReportHistory(next);
-      if (!saved) {
+      if (!saved && !sqliteHydratedRef.current) {
         showToast('Browser storage is full — delete older history entries or export a JSON backup.');
       }
-      return storedItems;
+      return sqliteHydratedRef.current ? next : storedItems;
     });
   };
 
@@ -423,27 +577,38 @@ export default function App() {
 
     if (options?.autoSaved) {
       const todayPrefix = snapshot.createdAt.slice(0, 10);
-      commitHistoryItems((prev) => {
-        const existingIdx = prev.findIndex(
-          (item) =>
-            item.autoSaved &&
-            item.month === targetM &&
-            item.year === targetY &&
-            item.title === snapshot.title &&
-            item.createdAt.slice(0, 10) === todayPrefix
-        );
-        if (existingIdx !== -1) {
-          const updated: ReportHistorySnapshot = {
+      const existingMatch = historyItems.find(
+        (item) =>
+          item.autoSaved &&
+          item.month === targetM &&
+          item.year === targetY &&
+          item.title === snapshot.title &&
+          item.createdAt.slice(0, 10) === todayPrefix
+      );
+      const snapshotToPersist: ReportHistorySnapshot = existingMatch
+        ? {
             ...snapshot,
-            id: prev[existingIdx].id,
-            createdAt: prev[existingIdx].createdAt,
-          };
-          return [updated, ...prev.filter((_, idx) => idx !== existingIdx)];
-        }
-        return [snapshot, ...prev];
-      });
+            id: existingMatch.id,
+            createdAt: existingMatch.createdAt,
+          }
+        : snapshot;
+
+      commitHistoryItems((prev) => [
+        snapshotToPersist,
+        ...prev.filter((item) => item.id !== snapshotToPersist.id),
+      ]);
+      if (authAuthenticated && sqliteHydratedRef.current) {
+        void saveHistorySnapshotToSqlite(snapshotToPersist)
+          .then((stats) => setDbStats(stats))
+          .catch(() => {});
+      }
     } else {
       commitHistoryItems((prev) => [snapshot, ...prev]);
+      if (authAuthenticated && sqliteHydratedRef.current) {
+        void saveHistorySnapshotToSqlite(snapshot)
+          .then((stats) => setDbStats(stats))
+          .catch(() => {});
+      }
       if (targetM === month && targetY === year) {
         setActiveHistoryId(snapshot.id);
       }
@@ -458,30 +623,32 @@ export default function App() {
     if (!existing) return;
     const updatedStats = buildHistoryStats(summaries);
     const now = new Date().toISOString();
+    const updatedSnapshot: ReportHistorySnapshot = {
+      ...existing,
+      month,
+      year,
+      updatedAt: now,
+      employees: JSON.parse(JSON.stringify(employees)) as SchoolEmployee[],
+      monthSheets: JSON.parse(JSON.stringify(activeMonthSheets)) as Record<
+        string,
+        EmployeeMonthlySheet
+      >,
+      settingsSnapshot: {
+        ...(JSON.parse(JSON.stringify(settings)) as SchoolSettings),
+        schoolLogoDataUrl: undefined,
+      },
+      dataSetStartRow,
+      dataSetEndRow,
+      stats: updatedStats,
+    };
     commitHistoryItems((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              month,
-              year,
-              updatedAt: now,
-              employees: JSON.parse(JSON.stringify(employees)) as SchoolEmployee[],
-              monthSheets: JSON.parse(JSON.stringify(activeMonthSheets)) as Record<
-                string,
-                EmployeeMonthlySheet
-              >,
-              settingsSnapshot: {
-                ...(JSON.parse(JSON.stringify(settings)) as SchoolSettings),
-                schoolLogoDataUrl: undefined,
-              },
-              dataSetStartRow,
-              dataSetEndRow,
-              stats: updatedStats,
-            }
-          : item
-      )
+      prev.map((item) => (item.id === id ? updatedSnapshot : item))
     );
+    if (authAuthenticated && sqliteHydratedRef.current) {
+      void saveHistorySnapshotToSqlite(updatedSnapshot)
+        .then((stats) => setDbStats(stats))
+        .catch(() => {});
+    }
     showToast(`Updated saved snapshot "${existing.title}"`);
   };
 
@@ -536,14 +703,23 @@ export default function App() {
   };
 
   const handleUpdateSnapshotMeta = (id: string, title: string, note: string) => {
+    const existing = historyItems.find((h) => h.id === id);
+    if (!existing) return;
     const now = new Date().toISOString();
+    const updatedSnapshot: ReportHistorySnapshot = {
+      ...existing,
+      title,
+      note: note || undefined,
+      updatedAt: now,
+    };
     commitHistoryItems((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? { ...item, title, note: note || undefined, updatedAt: now }
-          : item
-      )
+      prev.map((item) => (item.id === id ? updatedSnapshot : item))
     );
+    if (authAuthenticated && sqliteHydratedRef.current) {
+      void saveHistorySnapshotToSqlite(updatedSnapshot)
+        .then((stats) => setDbStats(stats))
+        .catch(() => {});
+    }
     showToast('Updated report title & notes');
   };
 
@@ -558,24 +734,57 @@ export default function App() {
     copy.createdAt = now;
     copy.updatedAt = now;
     commitHistoryItems((prev) => [copy, ...prev]);
+    if (authAuthenticated && sqliteHydratedRef.current) {
+      void saveHistorySnapshotToSqlite(copy)
+        .then((stats) => setDbStats(stats))
+        .catch(() => {});
+    }
     showToast(`Duplicated "${src.title}"`);
   };
 
   const handleDeleteSnapshot = (id: string) => {
     commitHistoryItems((prev) => prev.filter((item) => item.id !== id));
     if (activeHistoryId === id) setActiveHistoryId(null);
+    if (authAuthenticated && sqliteHydratedRef.current) {
+      void deleteHistorySnapshotFromSqlite(id)
+        .then((stats) => setDbStats(stats))
+        .catch(() => {});
+    }
     showToast('Removed entry from Report History');
   };
 
   const handleImportHistorySnapshots = (imported: ReportHistorySnapshot[]) => {
+    const existingIds = new Set(historyItems.map((i) => i.id));
+    const fresh = imported.filter((i) => !existingIds.has(i.id));
     commitHistoryItems((prev) => {
       const seen = new Set(prev.map((i) => i.id));
-      const fresh = imported.filter((i) => !seen.has(i.id));
-      return [...fresh, ...prev].sort(
+      const newItems = imported.filter((i) => !seen.has(i.id));
+      return [...newItems, ...prev].sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
     });
+    if (authAuthenticated && sqliteHydratedRef.current && fresh.length > 0) {
+      void Promise.all(fresh.map((s) => saveHistorySnapshotToSqlite(s)))
+        .then((results) => {
+          const last = results[results.length - 1];
+          if (last) setDbStats(last);
+        })
+        .catch(() => {});
+    }
     showToast(`Imported ${imported.length} report snapshot${imported.length === 1 ? '' : 's'} into History`);
+  };
+
+  const handleDownloadSqliteBackup = async (): Promise<void> => {
+    await downloadSqliteDatabaseFile();
+    showToast('Downloaded SQLite database backup (.db)');
+  };
+
+  const handleRestoreSqliteBackup = async (file: File): Promise<SqliteDbStats> => {
+    const stats = await uploadSqliteDatabaseFile(file);
+    const freshState = await fetchSqliteState();
+    applySqliteState(freshState);
+    showToast(`Restored SQLite database from "${file.name}"`);
+    return stats;
   };
 
   const handleImportDataSetFile = async (
@@ -631,6 +840,8 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    sqliteHydratedRef.current = false;
+    setDbStats(null);
     await logoutAdmin();
     setAuthAuthenticated(false);
     setAdminUsername('');
@@ -669,51 +880,61 @@ export default function App() {
       return nextStacks;
     });
 
-    setSheetsByMonth((prev) => {
-      const next = { ...prev };
-      for (const item of items) {
-        const targetMonth = item.record.month >= 1 && item.record.month <= 12
+    const nextSheets = { ...sheetsByMonth };
+    const touchedKeys = new Set<string>();
+    for (const item of items) {
+      const targetMonth =
+        item.record.month >= 1 && item.record.month <= 12
           ? item.record.month
           : month;
-        const targetYear = item.record.year >= 2000 && item.record.year <= 2100
+      const targetYear =
+        item.record.year >= 2000 && item.record.year <= 2100
           ? item.record.year
           : year;
-        const key = getMonthKey(targetYear, targetMonth);
-        const existingMonth = { ...(next[key] || {}) };
-        const existingSheet = existingMonth[item.employeeId];
+      const key = getMonthKey(targetYear, targetMonth);
+      touchedKeys.add(key);
+      const existingMonth = { ...(nextSheets[key] || {}) };
+      const existingSheet = existingMonth[item.employeeId];
 
-        // Replace previous entries completely so leftover schedule-fill times never mix with actual PDF timestamps
-        const nextEntries: Record<number, DailyAttendanceEntry> = {};
+      // Replace previous entries completely so leftover schedule-fill times never mix with actual PDF timestamps
+      const nextEntries: Record<number, DailyAttendanceEntry> = {};
 
-        for (const row of item.record.entries) {
-          if (row.day < 1 || row.day > 31) continue;
-          const remarkUpper = (row.rawRemark || '').trim().toUpperCase();
-          if (remarkUpper === 'SATURDAY' || remarkUpper === 'SUNDAY') continue;
-          nextEntries[row.day] = {
-            day: row.day,
-            amIn: normalizeTimeString(row.amIn),
-            amOut: normalizeTimeString(row.amOut),
-            pmIn: normalizeTimeString(row.pmIn),
-            pmOut: normalizeTimeString(row.pmOut),
-            rawRemark: row.rawRemark || '',
-            excuseType: 'none',
-          };
-        }
-
-        existingMonth[item.employeeId] = {
-          employeeId: item.employeeId,
-          month: targetMonth,
-          year: targetYear,
-          entries: nextEntries,
-          reasonOverride: existingSheet?.reasonOverride || '',
-          divisionAction: existingSheet?.divisionAction || 'n/a',
-          sourceFileName: item.fileName,
-          importedAt: new Date().toISOString(),
+      for (const row of item.record.entries) {
+        if (row.day < 1 || row.day > 31) continue;
+        const remarkUpper = (row.rawRemark || '').trim().toUpperCase();
+        if (remarkUpper === 'SATURDAY' || remarkUpper === 'SUNDAY') continue;
+        nextEntries[row.day] = {
+          day: row.day,
+          amIn: normalizeTimeString(row.amIn),
+          amOut: normalizeTimeString(row.amOut),
+          pmIn: normalizeTimeString(row.pmIn),
+          pmOut: normalizeTimeString(row.pmOut),
+          rawRemark: row.rawRemark || '',
+          excuseType: 'none',
         };
-        next[key] = existingMonth;
       }
-      return next;
-    });
+
+      existingMonth[item.employeeId] = {
+        employeeId: item.employeeId,
+        month: targetMonth,
+        year: targetYear,
+        entries: nextEntries,
+        reasonOverride: existingSheet?.reasonOverride || '',
+        divisionAction: existingSheet?.divisionAction || 'n/a',
+        sourceFileName: item.fileName,
+        importedAt: new Date().toISOString(),
+      };
+      nextSheets[key] = existingMonth;
+    }
+    setSheetsByMonth(nextSheets);
+
+    if (authAuthenticated && sqliteHydratedRef.current) {
+      for (const key of touchedKeys) {
+        void syncMonthSheetsToSqlite(key, nextSheets[key] || {})
+          .then((stats) => setDbStats(stats))
+          .catch(() => {});
+      }
+    }
 
     // Auto-select Month and Year based on the uploaded DTR(s) (most common period for multi-file batches)
     const periodCounts = new Map<string, { m: number; y: number; count: number }>();
@@ -976,6 +1197,11 @@ export default function App() {
     setPdfTargetEmployeeId(null);
     setSheetsByMonth({});
     setUndoStacks({});
+    if (authAuthenticated && sqliteHydratedRef.current) {
+      void syncAllSheetsToSqlite({})
+        .then((stats) => setDbStats(stats))
+        .catch(() => {});
+    }
     showToast('Cleared employee roster and worksheets');
   };
 
@@ -1548,6 +1774,8 @@ export default function App() {
                 summaries={summaries}
                 settings={settings}
                 sheetsByMonth={sheetsByMonth}
+                dbStats={dbStats}
+                onDownloadSqliteDb={handleDownloadSqliteBackup}
                 onSaveNewSnapshot={(title, note) => handleSaveNewSnapshot(title, note)}
                 onUpdateLoadedSnapshot={handleUpdateLoadedSnapshot}
                 onDetachLoadedSnapshot={() => {
@@ -1593,6 +1821,9 @@ export default function App() {
                 isInstalled={isInstalled}
                 isInstallable={isInstallable}
                 isIOS={isIOS}
+                dbStats={dbStats}
+                onDownloadSqliteDb={handleDownloadSqliteBackup}
+                onRestoreSqliteDb={handleRestoreSqliteBackup}
                 onChangeConnectionMode={setConnectionMode}
                 onInstallApp={installStandaloneApp}
                 onUpdateSettings={setSettings}

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Database,
   Download,
   Eye,
   EyeOff,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
+  Upload,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -27,6 +29,7 @@ import {
 } from '../../utils/adminAuth';
 import { isSafeRasterLogoDataUrl, processSchoolLogoFile } from '../../utils/logoImage';
 import { APP_VERSION, ConnectionMode } from '../../hooks/useStandaloneApp';
+import { formatDbSize, SqliteDbStats } from '../../utils/sqliteClient';
 
 interface SettingsViewProps {
   settings: SchoolSettings;
@@ -43,6 +46,9 @@ interface SettingsViewProps {
   isInstalled?: boolean;
   isInstallable?: boolean;
   isIOS?: boolean;
+  dbStats?: SqliteDbStats | null;
+  onDownloadSqliteDb?: () => Promise<void>;
+  onRestoreSqliteDb?: (file: File) => Promise<SqliteDbStats>;
   onChangeConnectionMode?: (mode: ConnectionMode) => void;
   onInstallApp?: () => Promise<boolean>;
   onUpdateSettings: (updater: (prev: SchoolSettings) => SchoolSettings) => void;
@@ -64,6 +70,9 @@ export function SettingsView({
   isInstalled = false,
   isInstallable = false,
   isIOS = false,
+  dbStats = null,
+  onDownloadSqliteDb,
+  onRestoreSqliteDb,
   onChangeConnectionMode,
   onInstallApp,
   onUpdateSettings,
@@ -101,6 +110,60 @@ export function SettingsView({
     text: string;
   } | null>(null);
   const [installBusy, setInstallBusy] = useState(false);
+
+  const dbInputRef = useRef<HTMLInputElement>(null);
+  const [dbDownloading, setDbDownloading] = useState(false);
+  const [dbRestoring, setDbRestoring] = useState(false);
+  const [pendingDbFile, setPendingDbFile] = useState<File | null>(null);
+  const [dbNotice, setDbNotice] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
+  const handleDownloadDb = async () => {
+    if (!onDownloadSqliteDb) return;
+    setDbDownloading(true);
+    setDbNotice(null);
+    try {
+      await onDownloadSqliteDb();
+    } catch (err) {
+      setDbNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not download SQLite database.',
+      });
+    } finally {
+      setDbDownloading(false);
+    }
+  };
+
+  const handleDbFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setDbNotice(null);
+    setPendingDbFile(file);
+  };
+
+  const handleConfirmRestoreDb = async () => {
+    if (!pendingDbFile || !onRestoreSqliteDb) return;
+    setDbRestoring(true);
+    setDbNotice(null);
+    try {
+      const stats = await onRestoreSqliteDb(pendingDbFile);
+      setDbNotice({
+        type: 'ok',
+        text: `SQLite database restored (${formatDbSize(stats.sizeBytes)}, ${stats.snapshotCount} saved snapshots, ${stats.monthlyPeriodCount} recorded months).`,
+      });
+      setPendingDbFile(null);
+    } catch (err) {
+      setDbNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not restore SQLite database.',
+      });
+    } finally {
+      setDbRestoring(false);
+    }
+  };
 
   const handleInstallStandalone = async () => {
     if (!onInstallApp) return;
@@ -327,7 +390,7 @@ export function SettingsView({
             School Settings
           </h2>
           <p className="mt-0.5 text-xs text-[var(--app-ink-muted)]">
-            All changes save automatically in this browser and apply immediately to DTR worksheets, Form 7, MPWRS, Transmittal, and emails.
+            All changes save automatically to your SQLite database and apply immediately to DTR worksheets, Form 7, MPWRS, Transmittal, and emails.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -542,6 +605,133 @@ export function SettingsView({
                 Switch to Online Mode
               </button>
             )}
+          </div>
+        )}
+      </div>
+
+      {/* SQLite Database & Portable Backup */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+        <input
+          ref={dbInputRef}
+          type="file"
+          accept=".db,.sqlite,.sqlite3"
+          onChange={handleDbFileSelected}
+          className="hidden"
+        />
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-700 dark:bg-[#1e352d] dark:text-[#7fd4b8]">
+              <Database className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold text-[var(--app-ink)]">
+                  SQLite Database &amp; Portable Backup
+                </h2>
+                <span
+                  className={`font-mono text-[11px] font-semibold ${
+                    dbStats
+                      ? 'text-teal-700 dark:text-[#7fd4b8]'
+                      : 'text-amber-700 dark:text-[#ebd090]'
+                  }`}
+                >
+                  {dbStats ? 'SQLite (.db) Active' : 'Local Cache Mode'}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs leading-relaxed text-[var(--app-ink-secondary)]">
+                Employee rosters, DTR worksheets, school settings, and report history are persisted in{' '}
+                <span className="font-mono text-[var(--app-ink)]">
+                  {dbStats?.dbFileName || 'payroll-reports.db'}
+                </span>{' '}
+                on disk{dbStats ? ` (${formatDbSize(dbStats.sizeBytes)} · ${dbStats.monthlyPeriodCount} recorded month(s) · ${dbStats.snapshotCount} saved snapshot(s))` : ''}. Export a single <span className="font-mono">.db</span> file anytime to back up or transfer all data to another PC.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onDownloadSqliteDb && (
+              <button
+                type="button"
+                disabled={dbDownloading || !dbStats}
+                onClick={() => void handleDownloadDb()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-[#f3faf7] hover:bg-teal-800 disabled:opacity-60 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap"
+              >
+                {dbDownloading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                Download Database (.db)
+              </button>
+            )}
+            {onRestoreSqliteDb && (
+              <button
+                type="button"
+                disabled={dbRestoring || !dbStats}
+                onClick={() => dbInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3.5 py-2 text-xs font-medium text-[var(--app-ink)] hover:border-teal-600/50 hover:bg-[var(--app-surface-muted)] disabled:opacity-60 whitespace-nowrap"
+              >
+                {dbRestoring ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5 text-teal-700 dark:text-[#7fd4b8]" />
+                )}
+                Restore Database (.db)
+              </button>
+            )}
+          </div>
+        </div>
+
+        {pendingDbFile && (
+          <div className="mt-4 flex flex-col justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50/90 px-4 py-3 text-xs text-amber-950 sm:flex-row sm:items-center dark:border-amber-800 dark:bg-[#2c2516] dark:text-[#ebd090]">
+            <div>
+              Replace the current database with{' '}
+              <strong className="font-mono">{pendingDbFile.name}</strong>? Make sure you have downloaded a backup of your current <span className="font-mono">.db</span> file first if needed.
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={dbRestoring}
+                onClick={() => void handleConfirmRestoreDb()}
+                className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60 whitespace-nowrap"
+              >
+                {dbRestoring ? 'Restoring...' : 'Confirm Restore'}
+              </button>
+              <button
+                type="button"
+                disabled={dbRestoring}
+                onClick={() => setPendingDbFile(null)}
+                className="rounded-lg border border-amber-400 bg-white/80 px-2.5 py-1.5 text-xs font-medium text-amber-950 hover:bg-white dark:border-amber-700 dark:bg-black/25 dark:text-[#ebd090]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {dbNotice && (
+          <div
+            className={`mt-3 flex items-start justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${
+              dbNotice.type === 'ok'
+                ? 'border-teal-200 bg-teal-50/80 text-teal-900 dark:border-teal-800 dark:bg-[#193028] dark:text-[#b7e8d6]'
+                : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-[#311c20] dark:text-[#f0b4ba]'
+            }`}
+          >
+            <span className="flex items-start gap-2">
+              {dbNotice.type === 'ok' ? (
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>{dbNotice.text}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setDbNotice(null)}
+              className="text-[11px] font-medium opacity-75 hover:opacity-100"
+            >
+              Dismiss
+            </button>
           </div>
         )}
       </div>

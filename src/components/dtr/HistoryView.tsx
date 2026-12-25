@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Database,
   Download,
   Edit3,
   FileCheck2,
@@ -39,6 +40,7 @@ import {
   formatSnapshotTimestamp,
   parseHistoryBackupJson,
 } from '../../utils/reportHistory';
+import { formatDbSize, SqliteDbStats } from '../../utils/sqliteClient';
 
 interface HistoryViewProps {
   historyItems: ReportHistorySnapshot[];
@@ -49,6 +51,8 @@ interface HistoryViewProps {
   summaries: ComputedEmployeeSummary[];
   settings: SchoolSettings;
   sheetsByMonth: Record<string, Record<string, EmployeeMonthlySheet>>;
+  dbStats?: SqliteDbStats | null;
+  onDownloadSqliteDb?: () => Promise<void>;
   onSaveNewSnapshot: (title: string, note: string) => void;
   onUpdateLoadedSnapshot: (id: string) => void;
   onDetachLoadedSnapshot: () => void;
@@ -75,6 +79,8 @@ export function HistoryView({
   summaries,
   settings,
   sheetsByMonth,
+  dbStats = null,
+  onDownloadSqliteDb,
   onSaveNewSnapshot,
   onUpdateLoadedSnapshot,
   onDetachLoadedSnapshot,
@@ -101,8 +107,23 @@ export function HistoryView({
     destination: DtrAppSection;
   } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [sqliteDownloading, setSqliteDownloading] = useState(false);
 
   const backupInputRef = useRef<HTMLInputElement>(null);
+
+  const handleDownloadSqlite = async () => {
+    if (!onDownloadSqliteDb) return;
+    setSqliteDownloading(true);
+    try {
+      await onDownloadSqliteDb();
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Unable to download SQLite database.'
+      );
+    } finally {
+      setSqliteDownloading(false);
+    }
+  };
 
   const currentStats = useMemo(() => buildHistoryStats(summaries), [summaries]);
   const activeSnapshot = useMemo(
@@ -264,11 +285,25 @@ export function HistoryView({
             Report History &amp; Saved Periods
           </h2>
           <p className="mt-0.5 text-xs text-[var(--app-ink-muted)]">
-            Save snapshots of your DataSet, DTR worksheets, Form 7, MPWRS, and Transmittals so you can reopen any previous report for review, editing, or re-export offline.
+            {dbStats
+              ? `Saved automatically in SQLite (${dbStats.dbFileName}, ${formatDbSize(dbStats.sizeBytes)}) so you can reopen any previous report for review, editing, or re-export offline.`
+              : 'Save snapshots of your DataSet, DTR worksheets, Form 7, MPWRS, and Transmittals so you can reopen any previous report for review, editing, or re-export offline.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onDownloadSqliteDb && (
+            <button
+              type="button"
+              disabled={!dbStats || sqliteDownloading}
+              onClick={() => void handleDownloadSqlite()}
+              title="Download full SQLite database (.db)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs font-medium text-[var(--app-ink-secondary)] hover:border-teal-600/50 hover:text-[var(--app-ink)] disabled:opacity-50 whitespace-nowrap"
+            >
+              <Database className="h-3.5 w-3.5 text-teal-700 dark:text-[#7fd4b8]" />
+              {sqliteDownloading ? 'Downloading...' : 'SQLite (.db)'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => backupInputRef.current?.click()}

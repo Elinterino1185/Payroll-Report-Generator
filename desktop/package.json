@@ -7,13 +7,14 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "build:win": "npm --prefix .. run build && electron-builder --win nsis --config electron-builder.json"
+    "build:win": "npm --prefix .. run build && node -e \"require('fs').copyFileSync('../server.js','server.mjs')\" && electron-builder --win nsis --config electron-builder.json"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
     "dotenv": "^17.2.3",
     "electron-updater": "^6.3.9",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "sql.js": "^1.17.0"
   },
   "devDependencies": {
     "electron": "^35.0.0",
