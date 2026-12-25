@@ -10,7 +10,8 @@ export type DtrAppSection =
   | 'jhs-transmittal'
   | 'shs-transmittal'
   | 'history'
-  | 'settings';
+  | 'settings'
+  | 'manual';
 
 export type Department = 'JHS' | 'SHS' | 'NTP';
 

@@ -1,15 +1,420 @@
 // server.ts
+import dotenv from "dotenv";
 import "dotenv/config";
 import crypto from "crypto";
 import express from "express";
-import fs from "fs";
-import path from "path";
+import fs2 from "fs";
+import path2 from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
+
+// serverSqlite.ts
+import fs from "fs";
+import { createRequire } from "module";
+import path from "path";
+import initSqlJs from "sql.js";
+var require2 = createRequire(import.meta.url);
+var DB_FILENAME = "payroll-reports.db";
+var SQLITE_HEADER = Buffer.from("SQLite format 3\0", "ascii");
+var sqlStatic = null;
+var dbInstance = null;
+var dbDataDir = "";
+var dbFilePath = "";
+var initPromise = null;
+function resolveWasmDir() {
+  const entry = require2.resolve("sql.js/dist/sql-wasm.js");
+  return path.dirname(entry);
+}
+function ensureSchema(db) {
+  db.run(`
+    CREATE TABLE IF NOT EXISTS workspace_kv (
+      key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS monthly_sheets (
+      month_key TEXT PRIMARY KEY,
+      year INTEGER NOT NULL,
+      month INTEGER NOT NULL,
+      sheets_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS report_history (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      month INTEGER NOT NULL,
+      year INTEGER NOT NULL,
+      note TEXT,
+      auto_saved INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      snapshot_json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_report_history_period
+      ON report_history(year DESC, month DESC, created_at DESC);
+  `);
+}
+function persistDbAtomic() {
+  if (!dbInstance || !dbFilePath || !dbDataDir) return;
+  if (!dbFilePath.startsWith(dbDataDir + path.sep)) {
+    throw new Error("Database path outside configured data directory.");
+  }
+  if (!fs.existsSync(dbDataDir)) {
+    fs.mkdirSync(dbDataDir, { recursive: true });
+  }
+  const bytes = Buffer.from(dbInstance.export());
+  const tmpPath = `${dbFilePath}.tmp`;
+  fs.writeFileSync(tmpPath, bytes);
+  fs.renameSync(tmpPath, dbFilePath);
+}
+async function initSqliteStore(dataDir) {
+  const resolvedDir = path.resolve(dataDir);
+  const resolvedFile = path.resolve(resolvedDir, DB_FILENAME);
+  if (!resolvedFile.startsWith(resolvedDir + path.sep)) {
+    throw new Error("Invalid database directory.");
+  }
+  dbDataDir = resolvedDir;
+  dbFilePath = resolvedFile;
+  if (dbInstance) return;
+  if (!initPromise) {
+    initPromise = (async () => {
+      if (!fs.existsSync(dbDataDir)) {
+        fs.mkdirSync(dbDataDir, { recursive: true });
+      }
+      const wasmDir = resolveWasmDir();
+      sqlStatic = await initSqlJs({
+        locateFile: (file) => path.join(wasmDir, file)
+      });
+      const existingBytes = fs.existsSync(dbFilePath) ? fs.readFileSync(dbFilePath) : null;
+      const db = existingBytes ? new sqlStatic.Database(new Uint8Array(existingBytes)) : new sqlStatic.Database();
+      ensureSchema(db);
+      dbInstance = db;
+      if (!existingBytes) {
+        persistDbAtomic();
+      }
+      return db;
+    })();
+  }
+  await initPromise;
+}
+async function getDb() {
+  if (!dbInstance) {
+    if (!dbDataDir) {
+      throw new Error("SQLite store is not initialized yet.");
+    }
+    await initSqliteStore(dbDataDir);
+  }
+  if (!dbInstance) {
+    throw new Error("Failed to open SQLite database.");
+  }
+  return dbInstance;
+}
+function queryScalarInt(db, sql) {
+  const stmt = db.prepare(sql);
+  try {
+    if (!stmt.step()) return 0;
+    const row = stmt.get();
+    return Number(row[0] || 0);
+  } finally {
+    stmt.free();
+  }
+}
+async function getSqliteDbStats() {
+  const db = await getDb();
+  const snapshotCount = queryScalarInt(db, "SELECT COUNT(*) FROM report_history");
+  const monthlyPeriodCount = queryScalarInt(db, "SELECT COUNT(*) FROM monthly_sheets");
+  let sizeBytes = 0;
+  try {
+    if (fs.existsSync(dbFilePath)) {
+      sizeBytes = fs.statSync(dbFilePath).size;
+    }
+  } catch {
+    sizeBytes = 0;
+  }
+  return {
+    dbEngine: "sqlite",
+    dbFileName: DB_FILENAME,
+    sizeBytes,
+    snapshotCount,
+    monthlyPeriodCount
+  };
+}
+function readKvJson(db, key) {
+  const stmt = db.prepare("SELECT value_json FROM workspace_kv WHERE key = ?");
+  try {
+    stmt.bind([key]);
+    if (!stmt.step()) return null;
+    const row = stmt.get();
+    return JSON.parse(String(row[0]));
+  } catch {
+    return null;
+  } finally {
+    stmt.free();
+  }
+}
+function writeKvJson(db, key, value, updatedAt) {
+  const stmt = db.prepare(
+    `INSERT INTO workspace_kv (key, value_json, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET
+       value_json = excluded.value_json,
+       updated_at = excluded.updated_at`
+  );
+  try {
+    stmt.run([key, JSON.stringify(value), updatedAt]);
+  } finally {
+    stmt.free();
+  }
+}
+async function loadAllSqliteState() {
+  const db = await getDb();
+  const employees = readKvJson(db, "employees");
+  const settings = readKvJson(db, "settings");
+  const range = readKvJson(
+    db,
+    "dataset_range"
+  );
+  const sheetsByMonth = {};
+  const sheetsStmt = db.prepare("SELECT month_key, sheets_json FROM monthly_sheets");
+  try {
+    while (sheetsStmt.step()) {
+      const row = sheetsStmt.get();
+      const mKey = String(row[0] || "");
+      if (!mKey) continue;
+      try {
+        sheetsByMonth[mKey] = JSON.parse(String(row[1]));
+      } catch {
+      }
+    }
+  } finally {
+    sheetsStmt.free();
+  }
+  const history = [];
+  const histStmt = db.prepare(
+    "SELECT snapshot_json FROM report_history ORDER BY created_at DESC"
+  );
+  try {
+    while (histStmt.step()) {
+      const row = histStmt.get();
+      try {
+        history.push(JSON.parse(String(row[0])));
+      } catch {
+      }
+    }
+  } finally {
+    histStmt.free();
+  }
+  const dbStats = await getSqliteDbStats();
+  const hasData = employees !== null || settings !== null || Object.keys(sheetsByMonth).length > 0 || history.length > 0;
+  return {
+    hasData,
+    dbStats,
+    employees,
+    settings,
+    dataSetStartRow: typeof range?.startRow === "number" && range.startRow >= 1 ? range.startRow : null,
+    dataSetEndRow: typeof range?.endRow === "number" && range.endRow >= 1 ? range.endRow : null,
+    sheetsByMonth,
+    history
+  };
+}
+async function saveSqliteWorkspace(params) {
+  const db = await getDb();
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  db.run("BEGIN TRANSACTION");
+  try {
+    if (Array.isArray(params.employees)) {
+      writeKvJson(db, "employees", params.employees, now);
+    }
+    if (params.settings && typeof params.settings === "object") {
+      writeKvJson(db, "settings", params.settings, now);
+    }
+    if (typeof params.dataSetStartRow === "number") {
+      writeKvJson(
+        db,
+        "dataset_range",
+        {
+          startRow: params.dataSetStartRow,
+          endRow: params.dataSetEndRow ?? null
+        },
+        now
+      );
+    }
+    db.run("COMMIT");
+  } catch (err) {
+    db.run("ROLLBACK");
+    throw err;
+  }
+  persistDbAtomic();
+  return getSqliteDbStats();
+}
+async function saveSqliteMonthSheets(monthKey, monthSheets) {
+  const match = monthKey.match(/^(\d{4})-(\d{2})$/);
+  if (!match) {
+    throw new Error("Invalid month key format.");
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const db = await getDb();
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const keysCount = Object.keys(monthSheets || {}).length;
+  if (keysCount === 0) {
+    const delStmt = db.prepare("DELETE FROM monthly_sheets WHERE month_key = ?");
+    try {
+      delStmt.run([monthKey]);
+    } finally {
+      delStmt.free();
+    }
+  } else {
+    const upsertStmt = db.prepare(
+      `INSERT INTO monthly_sheets (month_key, year, month, sheets_json, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(month_key) DO UPDATE SET
+         year = excluded.year,
+         month = excluded.month,
+         sheets_json = excluded.sheets_json,
+         updated_at = excluded.updated_at`
+    );
+    try {
+      upsertStmt.run([monthKey, year, month, JSON.stringify(monthSheets), now]);
+    } finally {
+      upsertStmt.free();
+    }
+  }
+  persistDbAtomic();
+  return getSqliteDbStats();
+}
+async function saveAllSqliteSheets(sheetsByMonth) {
+  const db = await getDb();
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  db.run("BEGIN TRANSACTION");
+  try {
+    db.run("DELETE FROM monthly_sheets");
+    const stmt = db.prepare(
+      `INSERT INTO monthly_sheets (month_key, year, month, sheets_json, updated_at)
+       VALUES (?, ?, ?, ?, ?)`
+    );
+    try {
+      for (const [mKey, monthSheets] of Object.entries(sheetsByMonth || {})) {
+        const match = mKey.match(/^(\d{4})-(\d{2})$/);
+        if (!match || !monthSheets || Object.keys(monthSheets).length === 0) continue;
+        stmt.run([
+          mKey,
+          Number(match[1]),
+          Number(match[2]),
+          JSON.stringify(monthSheets),
+          now
+        ]);
+      }
+    } finally {
+      stmt.free();
+    }
+    db.run("COMMIT");
+  } catch (err) {
+    db.run("ROLLBACK");
+    throw err;
+  }
+  persistDbAtomic();
+  return getSqliteDbStats();
+}
+async function upsertSqliteHistorySnapshot(snapshot) {
+  const db = await getDb();
+  const stmt = db.prepare(
+    `INSERT INTO report_history (
+       id, title, month, year, note, auto_saved, created_at, updated_at, snapshot_json
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       title = excluded.title,
+       month = excluded.month,
+       year = excluded.year,
+       note = excluded.note,
+       auto_saved = excluded.auto_saved,
+       updated_at = excluded.updated_at,
+       snapshot_json = excluded.snapshot_json`
+  );
+  try {
+    stmt.run([
+      snapshot.id,
+      snapshot.title,
+      snapshot.month,
+      snapshot.year,
+      snapshot.note || null,
+      snapshot.autoSaved ? 1 : 0,
+      snapshot.createdAt,
+      snapshot.updatedAt,
+      JSON.stringify(snapshot)
+    ]);
+  } finally {
+    stmt.free();
+  }
+  persistDbAtomic();
+  return getSqliteDbStats();
+}
+async function deleteSqliteHistorySnapshot(id) {
+  const db = await getDb();
+  const stmt = db.prepare("DELETE FROM report_history WHERE id = ?");
+  try {
+    stmt.run([id]);
+  } finally {
+    stmt.free();
+  }
+  persistDbAtomic();
+  return getSqliteDbStats();
+}
+async function exportSqliteDatabaseBuffer() {
+  const db = await getDb();
+  persistDbAtomic();
+  return {
+    buffer: Buffer.from(db.export()),
+    fileName: DB_FILENAME
+  };
+}
+async function importSqliteDatabaseBuffer(rawBuffer) {
+  if (rawBuffer.length < 100 || !rawBuffer.subarray(0, 16).equals(SQLITE_HEADER)) {
+    throw new Error("The uploaded file is not a valid SQLite (.db) database.");
+  }
+  await getDb();
+  if (!sqlStatic) {
+    throw new Error("SQLite runtime not available.");
+  }
+  let candidateDb = null;
+  try {
+    candidateDb = new sqlStatic.Database(new Uint8Array(rawBuffer));
+    const tableStmt = candidateDb.prepare(
+      `SELECT name FROM sqlite_master
+       WHERE type = 'table' AND name IN ('workspace_kv', 'monthly_sheets', 'report_history')`
+    );
+    const found = /* @__PURE__ */ new Set();
+    try {
+      while (tableStmt.step()) {
+        found.add(String(tableStmt.get()[0]));
+      }
+    } finally {
+      tableStmt.free();
+    }
+    if (!found.has("workspace_kv") || !found.has("monthly_sheets") || !found.has("report_history")) {
+      throw new Error(
+        "This SQLite file does not match the Payroll Reports Generator database schema."
+      );
+    }
+    ensureSchema(candidateDb);
+    dbInstance?.close();
+    dbInstance = candidateDb;
+    candidateDb = null;
+    persistDbAtomic();
+    return getSqliteDbStats();
+  } finally {
+    if (candidateDb) {
+      candidateDb.close();
+    }
+  }
+}
+
+// server.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path.dirname(__filename);
+var __dirname = path2.dirname(__filename);
 var PORT = Number(process.env.PORT || 3e3);
-var distDir = path.resolve(__dirname, "dist");
+var HOST = process.env.BIND_HOST || "0.0.0.0";
+var distDir = process.env.DIST_DIR ? path2.resolve(process.env.DIST_DIR) : path2.resolve(__dirname, "dist");
 var isProduction = process.env.NODE_ENV === "production";
 function getGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -62,6 +467,646 @@ function parseDailyCooldownMs(message) {
 }
 app.get("/api/health", (_req, res) => {
   res.status(200).json({ ok: true });
+});
+app.get("/api/app/version", (_req, res) => {
+  res.status(200).json({
+    version: "1.0.1",
+    appName: "Payroll Reports Generator",
+    releasedAt: "2026-12-25",
+    cloudOcrAvailable: Boolean(process.env.GEMINI_API_KEY)
+  });
+});
+var ADMIN_AUTH_DIR = process.env.APP_DATA_DIR ? path2.resolve(process.env.APP_DATA_DIR) : path2.resolve(__dirname, ".data");
+var dataEnvFile = path2.join(ADMIN_AUTH_DIR, ".env");
+if (dataEnvFile.startsWith(ADMIN_AUTH_DIR + path2.sep) && fs2.existsSync(dataEnvFile)) {
+  dotenv.config({ path: dataEnvFile, override: false });
+}
+var ADMIN_AUTH_FILE = path2.join(ADMIN_AUTH_DIR, "admin-auth.json");
+var SESSION_TTL_MS = 12 * 60 * 60 * 1e3;
+var MAX_LOGIN_ATTEMPTS = 5;
+var LOGIN_WINDOW_MS = 10 * 60 * 1e3;
+var SCRYPT_KEYLEN = 64;
+var adminSessions = /* @__PURE__ */ new Map();
+var loginAttempts = /* @__PURE__ */ new Map();
+function hashPasswordScrypt(password, saltHex) {
+  const salt = saltHex ? Buffer.from(saltHex, "hex") : crypto.randomBytes(16);
+  const derived = crypto.scryptSync(password, salt, SCRYPT_KEYLEN);
+  return {
+    salt: salt.toString("hex"),
+    hash: derived.toString("hex")
+  };
+}
+function verifyPasswordScrypt(password, saltHex, expectedHashHex) {
+  try {
+    const { hash } = hashPasswordScrypt(password, saltHex);
+    const actual = Buffer.from(hash, "hex");
+    const expected = Buffer.from(expectedHashHex, "hex");
+    if (actual.length !== expected.length) return false;
+    return crypto.timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+function safeEqualStrings(a, b) {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) {
+    crypto.timingSafeEqual(bufA, bufA);
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+function isEnvAdminConfigured() {
+  return Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim().length > 0);
+}
+function normalizeSecurityAnswer(answer) {
+  return String(answer || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+function validateAndHashSecurityQuestions(rawQuestions) {
+  if (!Array.isArray(rawQuestions) || rawQuestions.length !== 2) {
+    return { ok: false, error: "Please provide 2 distinct security questions and answers." };
+  }
+  const items = [];
+  const seenQuestions = /* @__PURE__ */ new Set();
+  for (let i = 0; i < rawQuestions.length; i += 1) {
+    const entry = rawQuestions[i] || {};
+    const question = String(entry.question || "").trim();
+    const rawAnswer = String(entry.answer || "");
+    const normalizedAnswer = normalizeSecurityAnswer(rawAnswer);
+    if (question.length < 5 || question.length > 160) {
+      return {
+        ok: false,
+        error: `Security question ${i + 1} must be between 5 and 160 characters.`
+      };
+    }
+    const qKey = question.toLowerCase();
+    if (seenQuestions.has(qKey)) {
+      return {
+        ok: false,
+        error: "Please choose 2 different security questions."
+      };
+    }
+    seenQuestions.add(qKey);
+    if (normalizedAnswer.length < 2 || normalizedAnswer.length > 120) {
+      return {
+        ok: false,
+        error: `Answer for security question ${i + 1} must be between 2 and 120 characters.`
+      };
+    }
+    const { salt, hash } = hashPasswordScrypt(normalizedAnswer);
+    items.push({ question, salt, hash });
+  }
+  return { ok: true, items };
+}
+function readStoredAdmin() {
+  try {
+    if (!fs2.existsSync(ADMIN_AUTH_FILE)) return null;
+    const raw = fs2.readFileSync(ADMIN_AUTH_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!parsed.username || !parsed.salt || !parsed.hash) return null;
+    const securityQuestions = Array.isArray(parsed.securityQuestions) ? parsed.securityQuestions.filter(
+      (q) => Boolean(q && typeof q.question === "string" && typeof q.salt === "string" && typeof q.hash === "string")
+    ).map((q) => ({
+      question: q.question,
+      salt: q.salt,
+      hash: q.hash
+    })) : void 0;
+    return {
+      username: String(parsed.username),
+      salt: String(parsed.salt),
+      hash: String(parsed.hash),
+      updatedAt: String(parsed.updatedAt || ""),
+      ...securityQuestions && securityQuestions.length > 0 ? { securityQuestions } : {}
+    };
+  } catch {
+    return null;
+  }
+}
+function writeStoredAdmin(cred) {
+  fs2.mkdirSync(ADMIN_AUTH_DIR, { recursive: true, mode: 448 });
+  fs2.writeFileSync(ADMIN_AUTH_FILE, JSON.stringify(cred, null, 2), {
+    encoding: "utf8",
+    mode: 384
+  });
+}
+function issueSession(username) {
+  const now = Date.now();
+  for (const [tok, sess] of adminSessions.entries()) {
+    if (sess.expiresAt <= now) adminSessions.delete(tok);
+  }
+  const token = crypto.randomBytes(32).toString("base64url");
+  adminSessions.set(token, { username, expiresAt: now + SESSION_TTL_MS });
+  return token;
+}
+function extractBearerToken(req) {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith("Bearer ")) return null;
+  const tok = header.slice(7).trim();
+  return tok || null;
+}
+function getValidSession(req) {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  const session = adminSessions.get(token);
+  if (!session) return null;
+  if (session.expiresAt <= Date.now()) {
+    adminSessions.delete(token);
+    return null;
+  }
+  return { token, session };
+}
+function requireAdminAuth(req, res, next) {
+  const valid = getValidSession(req);
+  if (!valid) {
+    res.status(401).json({ error: "Administrator sign-in required." });
+    return;
+  }
+  next();
+}
+function getClientKey(req) {
+  return String(req.ip || req.socket.remoteAddress || "unknown");
+}
+function checkLoginThrottle(clientKey) {
+  const now = Date.now();
+  const entry = loginAttempts.get(clientKey);
+  if (!entry || entry.resetAt <= now) return { allowed: true, retryAfterSec: 0 };
+  if (entry.count >= MAX_LOGIN_ATTEMPTS) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1e3)) };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+function recordFailedLogin(clientKey) {
+  const now = Date.now();
+  const entry = loginAttempts.get(clientKey);
+  if (!entry || entry.resetAt <= now) {
+    loginAttempts.set(clientKey, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+function clearFailedLogins(clientKey) {
+  loginAttempts.delete(clientKey);
+}
+function verifyAdminCredentials(username, password) {
+  const trimmedUser = username.trim();
+  if (isEnvAdminConfigured()) {
+    const envUser = (process.env.ADMIN_USERNAME || "admin").trim();
+    const envPass = process.env.ADMIN_PASSWORD || "";
+    const userOk2 = safeEqualStrings(trimmedUser.toLowerCase(), envUser.toLowerCase());
+    const passOk2 = safeEqualStrings(password, envPass);
+    return { ok: userOk2 && passOk2, canonicalUser: envUser };
+  }
+  const stored = readStoredAdmin();
+  if (!stored) return { ok: false, canonicalUser: "" };
+  const userOk = safeEqualStrings(trimmedUser.toLowerCase(), stored.username.toLowerCase());
+  const passOk = verifyPasswordScrypt(password, stored.salt, stored.hash);
+  return { ok: userOk && passOk, canonicalUser: stored.username };
+}
+app.get("/api/auth/status", (req, res) => {
+  const envConfigured = isEnvAdminConfigured();
+  const stored = envConfigured ? null : readStoredAdmin();
+  const needsSetup = !envConfigured && !stored;
+  const valid = getValidSession(req);
+  res.json({
+    needsSetup,
+    configuredViaEnv: envConfigured,
+    hasSecurityQuestions: Boolean(stored?.securityQuestions && stored.securityQuestions.length >= 2),
+    username: valid?.session.username || "",
+    authenticated: Boolean(valid)
+  });
+});
+app.post("/api/auth/setup", (req, res) => {
+  if (isEnvAdminConfigured() || readStoredAdmin()) {
+    res.status(409).json({
+      error: "Administrator account is already configured. Please sign in instead."
+    });
+    return;
+  }
+  const body = req.body || {};
+  const username = String(body.username || "").trim();
+  const password = String(body.password || "");
+  if (username.length < 3 || username.length > 48 || !/^[a-zA-Z0-9._-]+$/.test(username)) {
+    res.status(400).json({
+      error: "Username must be 3\u201348 characters using letters, numbers, dots, underscores, or hyphens."
+    });
+    return;
+  }
+  if (password.length < 8 || password.length > 128) {
+    res.status(400).json({ error: "Password must be between 8 and 128 characters." });
+    return;
+  }
+  const sqCheck = validateAndHashSecurityQuestions(body.securityQuestions);
+  if (sqCheck.ok === false) {
+    res.status(400).json({ error: sqCheck.error });
+    return;
+  }
+  const { salt, hash } = hashPasswordScrypt(password);
+  writeStoredAdmin({
+    username,
+    salt,
+    hash,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    securityQuestions: sqCheck.items
+  });
+  const token = issueSession(username);
+  res.status(201).json({
+    token,
+    username,
+    configuredViaEnv: false,
+    hasSecurityQuestions: true
+  });
+});
+app.post("/api/auth/login", async (req, res) => {
+  const clientKey = getClientKey(req);
+  const throttle = checkLoginThrottle(clientKey);
+  if (!throttle.allowed) {
+    res.status(429).json({
+      error: `Too many failed sign-in attempts. Please wait ${throttle.retryAfterSec} seconds and try again.`
+    });
+    return;
+  }
+  if (!isEnvAdminConfigured() && !readStoredAdmin()) {
+    res.status(409).json({
+      error: "No administrator account exists yet. Complete initial setup first."
+    });
+    return;
+  }
+  const body = req.body || {};
+  const username = String(body.username || "").trim();
+  const password = String(body.password || "");
+  if (!username || !password) {
+    res.status(400).json({ error: "Enter both username and password." });
+    return;
+  }
+  const check = verifyAdminCredentials(username, password);
+  if (!check.ok) {
+    recordFailedLogin(clientKey);
+    await new Promise((r) => setTimeout(r, 350));
+    res.status(401).json({ error: "Invalid administrator username or password." });
+    return;
+  }
+  clearFailedLogins(clientKey);
+  const stored = isEnvAdminConfigured() ? null : readStoredAdmin();
+  const token = issueSession(check.canonicalUser);
+  res.json({
+    token,
+    username: check.canonicalUser,
+    configuredViaEnv: isEnvAdminConfigured(),
+    hasSecurityQuestions: Boolean(stored?.securityQuestions && stored.securityQuestions.length >= 2)
+  });
+});
+app.post("/api/auth/logout", (req, res) => {
+  const token = extractBearerToken(req);
+  if (token) adminSessions.delete(token);
+  res.json({ ok: true });
+});
+app.post("/api/auth/change-password", requireAdminAuth, (req, res) => {
+  if (isEnvAdminConfigured()) {
+    res.status(409).json({
+      error: "Password is managed by the ADMIN_PASSWORD server secret. Update it in Settings > Secrets."
+    });
+    return;
+  }
+  const stored = readStoredAdmin();
+  if (!stored) {
+    res.status(404).json({ error: "Administrator credential record not found." });
+    return;
+  }
+  const body = req.body || {};
+  const currentPassword = String(body.currentPassword || "");
+  const newPassword = String(body.newPassword || "");
+  if (!currentPassword || !newPassword) {
+    res.status(400).json({ error: "Enter both your current password and a new password." });
+    return;
+  }
+  if (!verifyPasswordScrypt(currentPassword, stored.salt, stored.hash)) {
+    res.status(401).json({ error: "Current password is incorrect." });
+    return;
+  }
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    res.status(400).json({ error: "New password must be between 8 and 128 characters." });
+    return;
+  }
+  if (newPassword === currentPassword) {
+    res.status(400).json({ error: "New password must be different from your current password." });
+    return;
+  }
+  const { salt, hash } = hashPasswordScrypt(newPassword);
+  writeStoredAdmin({
+    ...stored,
+    salt,
+    hash,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  const current = getValidSession(req);
+  for (const tok of adminSessions.keys()) {
+    if (tok !== current?.token) adminSessions.delete(tok);
+  }
+  res.json({ ok: true, message: "Administrator password updated successfully." });
+});
+app.post("/api/auth/security-questions", requireAdminAuth, (req, res) => {
+  if (isEnvAdminConfigured()) {
+    res.status(409).json({
+      error: "Administrator credentials are managed by the ADMIN_PASSWORD server secret in Settings > Secrets."
+    });
+    return;
+  }
+  const stored = readStoredAdmin();
+  if (!stored) {
+    res.status(404).json({ error: "Administrator credential record not found." });
+    return;
+  }
+  const body = req.body || {};
+  const currentPassword = String(body.currentPassword || "");
+  if (!currentPassword) {
+    res.status(400).json({ error: "Enter your current password to save security questions." });
+    return;
+  }
+  if (!verifyPasswordScrypt(currentPassword, stored.salt, stored.hash)) {
+    res.status(401).json({ error: "Current password is incorrect." });
+    return;
+  }
+  const sqCheck = validateAndHashSecurityQuestions(body.securityQuestions);
+  if (sqCheck.ok === false) {
+    res.status(400).json({ error: sqCheck.error });
+    return;
+  }
+  writeStoredAdmin({
+    ...stored,
+    securityQuestions: sqCheck.items,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  res.json({
+    ok: true,
+    hasSecurityQuestions: true,
+    message: "Security questions saved for password recovery."
+  });
+});
+app.post("/api/auth/forgot/questions", async (req, res) => {
+  const clientKey = getClientKey(req);
+  const throttle = checkLoginThrottle(clientKey);
+  if (!throttle.allowed) {
+    res.status(429).json({
+      error: `Too many recovery attempts. Please wait ${throttle.retryAfterSec} seconds and try again.`
+    });
+    return;
+  }
+  if (isEnvAdminConfigured()) {
+    res.status(409).json({
+      error: "Administrator password is managed by the ADMIN_PASSWORD server secret in Settings > Secrets."
+    });
+    return;
+  }
+  const stored = readStoredAdmin();
+  if (!stored) {
+    res.status(409).json({
+      error: "No administrator account exists yet. Complete first-use sign up first."
+    });
+    return;
+  }
+  const body = req.body || {};
+  const username = String(body.username || "").trim();
+  if (!username) {
+    res.status(400).json({ error: "Enter your administrator username." });
+    return;
+  }
+  const userOk = safeEqualStrings(username.toLowerCase(), stored.username.toLowerCase());
+  const questions = stored.securityQuestions || [];
+  if (!userOk || questions.length < 2) {
+    recordFailedLogin(clientKey);
+    await new Promise((r) => setTimeout(r, 350));
+    if (userOk && questions.length < 2) {
+      res.status(400).json({
+        error: "Security questions have not been set up for this account yet. Sign in and add them in School Settings."
+      });
+      return;
+    }
+    res.status(404).json({
+      error: "No matching administrator account with configured security questions was found."
+    });
+    return;
+  }
+  res.json({
+    username: stored.username,
+    questions: questions.map((q) => q.question)
+  });
+});
+app.post("/api/auth/forgot/reset", async (req, res) => {
+  const clientKey = getClientKey(req);
+  const throttle = checkLoginThrottle(clientKey);
+  if (!throttle.allowed) {
+    res.status(429).json({
+      error: `Too many recovery attempts. Please wait ${throttle.retryAfterSec} seconds and try again.`
+    });
+    return;
+  }
+  if (isEnvAdminConfigured()) {
+    res.status(409).json({
+      error: "Administrator password is managed by the ADMIN_PASSWORD server secret in Settings > Secrets."
+    });
+    return;
+  }
+  const stored = readStoredAdmin();
+  const questions = stored?.securityQuestions || [];
+  if (!stored || questions.length < 2) {
+    res.status(409).json({
+      error: "Security-question password recovery is not configured for this account."
+    });
+    return;
+  }
+  const body = req.body || {};
+  const username = String(body.username || "").trim();
+  const answers = Array.isArray(body.answers) ? body.answers : [];
+  const newPassword = String(body.newPassword || "");
+  if (!username || answers.length !== questions.length) {
+    res.status(400).json({ error: "Enter your username and answer all security questions." });
+    return;
+  }
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    res.status(400).json({ error: "New password must be between 8 and 128 characters." });
+    return;
+  }
+  const userOk = safeEqualStrings(username.toLowerCase(), stored.username.toLowerCase());
+  let answersOk = true;
+  for (let i = 0; i < questions.length; i += 1) {
+    const normalizedAns = normalizeSecurityAnswer(String(answers[i] ?? ""));
+    if (!normalizedAns || !verifyPasswordScrypt(normalizedAns, questions[i].salt, questions[i].hash)) {
+      answersOk = false;
+    }
+  }
+  if (!userOk || !answersOk) {
+    recordFailedLogin(clientKey);
+    await new Promise((r) => setTimeout(r, 350));
+    res.status(401).json({ error: "One or more security question answers did not match." });
+    return;
+  }
+  clearFailedLogins(clientKey);
+  const { salt, hash } = hashPasswordScrypt(newPassword);
+  writeStoredAdmin({
+    ...stored,
+    salt,
+    hash,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  adminSessions.clear();
+  const token = issueSession(stored.username);
+  res.json({
+    token,
+    username: stored.username,
+    configuredViaEnv: false,
+    hasSecurityQuestions: true
+  });
+});
+function isPlainObject(val) {
+  return Boolean(val) && typeof val === "object" && !Array.isArray(val);
+}
+app.get("/api/db/state", requireAdminAuth, async (_req, res) => {
+  try {
+    const state = await loadAllSqliteState();
+    res.json(state);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to load SQLite database state."
+    });
+  }
+});
+app.put("/api/db/workspace", requireAdminAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    if (body.employees !== void 0 && !Array.isArray(body.employees)) {
+      res.status(400).json({ error: "Invalid employees list." });
+      return;
+    }
+    if (body.settings !== void 0 && !isPlainObject(body.settings)) {
+      res.status(400).json({ error: "Invalid school settings payload." });
+      return;
+    }
+    if (body.dataSetStartRow !== void 0 && (typeof body.dataSetStartRow !== "number" || !Number.isInteger(body.dataSetStartRow) || body.dataSetStartRow < 1 || body.dataSetStartRow > 1e4)) {
+      res.status(400).json({ error: "Invalid DataSet start row." });
+      return;
+    }
+    if (body.dataSetEndRow !== void 0 && body.dataSetEndRow !== null && (typeof body.dataSetEndRow !== "number" || !Number.isInteger(body.dataSetEndRow) || body.dataSetEndRow < 1 || body.dataSetEndRow > 1e5)) {
+      res.status(400).json({ error: "Invalid DataSet end row." });
+      return;
+    }
+    const dbStats = await saveSqliteWorkspace({
+      employees: body.employees,
+      settings: body.settings,
+      dataSetStartRow: body.dataSetStartRow,
+      dataSetEndRow: body.dataSetEndRow
+    });
+    res.json({ ok: true, dbStats });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to save workspace to SQLite."
+    });
+  }
+});
+app.put("/api/db/sheets", requireAdminAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    if (typeof body.monthKey === "string") {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(body.monthKey)) {
+        res.status(400).json({ error: "Invalid monthKey format (expected YYYY-MM)." });
+        return;
+      }
+      if (!isPlainObject(body.monthSheets)) {
+        res.status(400).json({ error: "Invalid monthSheets payload." });
+        return;
+      }
+      const dbStats = await saveSqliteMonthSheets(body.monthKey, body.monthSheets);
+      res.json({ ok: true, dbStats });
+      return;
+    }
+    if (isPlainObject(body.sheetsByMonth)) {
+      const dbStats = await saveAllSqliteSheets(
+        body.sheetsByMonth
+      );
+      res.json({ ok: true, dbStats });
+      return;
+    }
+    res.status(400).json({ error: "Provide either monthKey + monthSheets or sheetsByMonth." });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to save DTR sheets to SQLite."
+    });
+  }
+});
+app.post("/api/db/history", requireAdminAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const snap = isPlainObject(body.snapshot) ? body.snapshot : null;
+    if (!snap || typeof snap.id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(snap.id) || typeof snap.title !== "string" || !snap.title.trim() || typeof snap.month !== "number" || !Number.isInteger(snap.month) || snap.month < 1 || snap.month > 12 || typeof snap.year !== "number" || !Number.isInteger(snap.year) || snap.year < 2e3 || snap.year > 2100 || typeof snap.createdAt !== "string" || typeof snap.updatedAt !== "string" || !Array.isArray(snap.employees)) {
+      res.status(400).json({ error: "Invalid report history snapshot payload." });
+      return;
+    }
+    const dbStats = await upsertSqliteHistorySnapshot({
+      ...snap,
+      id: snap.id,
+      title: snap.title.trim(),
+      month: snap.month,
+      year: snap.year,
+      note: typeof snap.note === "string" ? snap.note : void 0,
+      autoSaved: Boolean(snap.autoSaved),
+      createdAt: snap.createdAt,
+      updatedAt: snap.updatedAt
+    });
+    res.json({ ok: true, dbStats });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to save report history snapshot."
+    });
+  }
+});
+app.delete("/api/db/history/:id", requireAdminAuth, async (req, res) => {
+  try {
+    const rawId = String(req.params.id || "");
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+      res.status(400).json({ error: "Invalid snapshot ID." });
+      return;
+    }
+    const dbStats = await deleteSqliteHistorySnapshot(rawId);
+    res.json({ ok: true, dbStats });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to delete snapshot from SQLite."
+    });
+  }
+});
+app.get("/api/db/export-file", requireAdminAuth, async (_req, res) => {
+  try {
+    const { buffer, fileName } = await exportSqliteDatabaseBuffer();
+    res.setHeader("Content-Type", "application/x-sqlite3");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    res.setHeader("Content-Length", String(buffer.length));
+    res.send(buffer);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to export SQLite database."
+    });
+  }
+});
+app.post("/api/db/import-file", requireAdminAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    if (typeof body.fileBase64 !== "string" || !body.fileBase64.trim()) {
+      res.status(400).json({ error: "Missing SQLite database file payload." });
+      return;
+    }
+    const raw = body.fileBase64.trim();
+    const cleanB64 = raw.includes(",") ? raw.slice(raw.indexOf(",") + 1) : raw;
+    const buffer = Buffer.from(cleanB64, "base64");
+    if (buffer.length > 25 * 1024 * 1024) {
+      res.status(413).json({ error: "SQLite database file must be 25 MB or smaller." });
+      return;
+    }
+    const dbStats = await importSqliteDatabaseBuffer(buffer);
+    res.json({ ok: true, dbStats });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : "Could not import SQLite database file."
+    });
+  }
 });
 var ALLOWED_MIME_TYPES = /* @__PURE__ */ new Set([
   "application/pdf",
@@ -119,12 +1164,13 @@ function parseCompactRowLine(line) {
   if (isPureWeekend || !hasPunch && !cleanRemark) return null;
   return { day, amIn, amOut, pmIn, pmOut, rawRemark: cleanRemark };
 }
-app.post("/api/parse-dtr", async (req, res) => {
+app.post("/api/parse-dtr", requireAdminAuth, async (req, res) => {
   try {
     const ai = getGeminiClient();
     if (!ai) {
-      res.status(500).json({
-        error: "Server Gemini API key is not configured. Check your Settings > Secrets panel."
+      const isDesktop = Boolean(process.env.APP_DATA_DIR);
+      res.status(503).json({
+        error: isDesktop ? "Scanned/image DTR OCR needs a GEMINI_API_KEY on this PC. Text-based PDFs parse offline automatically. To scan photo or image-only PDFs, add GEMINI_API_KEY to your app data .env file and restart, or use the published web app." : "Server Gemini API key is not configured. Check your Settings > Secrets panel."
       });
       return;
     }
@@ -378,8 +1424,9 @@ app.use(
   }
 );
 async function startServer() {
-  const hasBuiltDist = fs.existsSync(path.join(distDir, "index.html"));
-  const serveStatic = isProduction || process.env.NODE_ENV !== "development" && hasBuiltDist && path.basename(__filename) === "server.js";
+  await initSqliteStore(ADMIN_AUTH_DIR);
+  const hasBuiltDist = fs2.existsSync(path2.join(distDir, "index.html"));
+  const serveStatic = isProduction || process.env.NODE_ENV !== "development" && hasBuiltDist && path2.basename(__filename) === "server.js";
   if (!serveStatic) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
@@ -388,18 +1435,26 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(".mjs")) {
+            res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+          }
+        }
+      })
+    );
     app.get("*", (_req, res) => {
-      const indexHtml = path.join(distDir, "index.html");
-      if (fs.existsSync(indexHtml)) {
+      const indexHtml = path2.join(distDir, "index.html");
+      if (fs2.existsSync(indexHtml)) {
         res.sendFile(indexHtml);
       } else {
         res.status(404).send("Build output not found. Run npm run build first.");
       }
     });
   }
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`LedgerScript server listening on http://0.0.0.0:${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`Payroll Reports Generator server listening on http://${HOST}:${PORT}`);
   });
 }
 startServer().catch((err) => {

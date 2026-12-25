@@ -6,6 +6,7 @@
     "output": "release"
   },
   "asar": false,
+  "compression": "normal",
   "files": [
     "main.cjs",
     "preload.cjs",
@@ -28,6 +29,8 @@
   ],
   "win": {
     "artifactName": "Payroll-Reports-Generator-Setup-${version}.${ext}",
+    "requestedExecutionLevel": "asInvoker",
+    "verifyUpdateCodeSignature": false,
     "target": [
       {
         "target": "nsis",

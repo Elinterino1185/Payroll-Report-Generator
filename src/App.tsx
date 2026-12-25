@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   CheckCircle2,
   Download,
   FileCheck2,
@@ -59,6 +60,7 @@ import { ReportsView, ReportTab } from './components/dtr/ReportsView';
 import { TransmittalView } from './components/dtr/TransmittalView';
 import { HistoryView } from './components/dtr/HistoryView';
 import { SettingsView } from './components/dtr/SettingsView';
+import { UserManualView } from './components/dtr/UserManualView';
 import { AdminLoginView } from './components/dtr/AdminLoginView';
 import {
   UploadModalSummary,
@@ -142,7 +144,10 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   },
   {
     title: 'System',
-    items: [{ id: 'settings', label: 'School Settings', icon: Settings }],
+    items: [
+      { id: 'settings', label: 'School Settings', icon: Settings },
+      { id: 'manual', label: 'User Manual', icon: BookOpen },
+    ],
   },
 ];
 
@@ -1843,6 +1848,16 @@ export default function App() {
                 onInstallApp={installStandaloneApp}
                 onUpdateSettings={setSettings}
                 onSecurityQuestionsSaved={() => setHasSecurityQuestions(true)}
+              />
+            )}
+
+            {section === 'manual' && (
+              <UserManualView
+                appVersion={appVersion}
+                onNavigate={(sec) => {
+                  if (sec !== 'import-dtr') setPdfTargetEmployeeId(null);
+                  setSection(sec);
+                }}
               />
             )}
           </div>

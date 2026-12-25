@@ -29,8 +29,23 @@ jobs:
         run: npm install --legacy-peer-deps
 
       - name: Build one-click Windows .exe installer
+        shell: pwsh
         working-directory: desktop
-        run: npm run build:win
+        env:
+          SIGN_CSC_LINK: ${{ secrets.CSC_LINK }}
+          SIGN_CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:SIGN_CSC_LINK)) {
+            $env:CSC_LINK = $env:SIGN_CSC_LINK
+            $env:CSC_KEY_PASSWORD = $env:SIGN_CSC_KEY_PASSWORD
+          }
+          npm run build:win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Get-ChildItem release/*.exe | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          } | Set-Content -Path release/SHA256SUMS.txt -Encoding utf8
 
       - name: Publish GitHub Release for In-App Auto-Updater
         shell: pwsh
@@ -43,6 +58,7 @@ jobs:
             Get-ChildItem desktop/release/*.exe
             Get-ChildItem desktop/release/*.blockmap
             Get-ChildItem desktop/release/latest.yml
+            Get-ChildItem desktop/release/SHA256SUMS.txt
           ) | ForEach-Object { $_.FullName }
 
           $ErrorActionPreference = 'Continue'
@@ -60,4 +76,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Payroll-Reports-Generator-Windows-Installer
-          path: desktop/release/*.exe
+          path: |
+            desktop/release/*.exe
+            desktop/release/SHA256SUMS.txt
