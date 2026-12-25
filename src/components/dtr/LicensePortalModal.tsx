@@ -8,6 +8,7 @@ import {
   KeyRound,
   Loader2,
   LogOut,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -21,11 +22,17 @@ import {
   deleteSerialKey,
   generateSerialKeys,
   listSerialKeys,
+  normalizeSchoolId,
   OWNER_ADMIN_EMAIL,
   reactivateSerialKey,
   revokeSerialKey,
+  sanitizeSchoolName,
+  SCHOOL_ID_MAX_LENGTH,
+  SCHOOL_ID_REGEX,
+  SCHOOL_NAME_MAX_LENGTH,
   SerialKeyRecord,
   SerialKeyStatus,
+  updateSerialKeySchool,
 } from '../../utils/serialLicense';
 import { FirebaseErrorBoundary } from './FirebaseErrorBoundary';
 
@@ -71,8 +78,17 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
 
   const [keys, setKeys] = useState<SerialKeyRecord[]>([]);
   const [countInput, setCountInput] = useState<string>('5');
+  const [schoolNameInput, setSchoolNameInput] = useState('');
+  const [schoolIdInput, setSchoolIdInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
-  const [newlyGenerated, setNewlyGenerated] = useState<string[]>([]);
+  const [newlyGenerated, setNewlyGenerated] = useState<{
+    schoolName: string;
+    schoolId: string;
+    codes: string[];
+  } | null>(null);
+  const [editingCode, setEditingCode] = useState<string | null>(null);
+  const [editSchoolName, setEditSchoolName] = useState('');
+  const [editSchoolId, setEditSchoolId] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | SerialKeyStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -136,6 +152,22 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
   };
 
   const handleGenerate = async () => {
+    const cleanSchoolName = sanitizeSchoolName(schoolNameInput);
+    const cleanSchoolId = normalizeSchoolId(schoolIdInput);
+    if (!cleanSchoolName) {
+      setNotice({
+        type: 'err',
+        text: 'Please enter the School Name before generating serial keys.',
+      });
+      return;
+    }
+    if (!cleanSchoolId || !SCHOOL_ID_REGEX.test(cleanSchoolId)) {
+      setNotice({
+        type: 'err',
+        text: 'Please enter a valid School ID (letters, numbers, or hyphens only).',
+      });
+      return;
+    }
     const parsedCount = Number.parseInt(countInput.trim(), 10);
     if (!Number.isFinite(parsedCount) || parsedCount < 1 || parsedCount > 500) {
       setNotice({
@@ -147,12 +179,23 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
     setGenerating(true);
     setNotice(null);
     try {
-      const created = await generateSerialKeys(parsedCount, noteInput);
-      setNewlyGenerated(created);
+      const created = await generateSerialKeys(
+        parsedCount,
+        cleanSchoolName,
+        cleanSchoolId,
+        noteInput
+      );
+      setNewlyGenerated({
+        schoolName: cleanSchoolName,
+        schoolId: cleanSchoolId,
+        codes: created,
+      });
+      setSchoolNameInput('');
+      setSchoolIdInput('');
       setNoteInput('');
       setNotice({
         type: 'ok',
-        text: `Generated ${created.length} one-time Serial Number${created.length === 1 ? '' : 's'}.`,
+        text: `Generated ${created.length} one-time Serial Number${created.length === 1 ? '' : 's'} for ${cleanSchoolName} (${cleanSchoolId}).`,
       });
       await refreshKeys();
     } catch (err) {
@@ -162,6 +205,47 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
       });
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const handleStartEditSchool = (item: SerialKeyRecord) => {
+    setEditingCode(item.code);
+    setEditSchoolName(item.schoolName);
+    setEditSchoolId(item.schoolId);
+    setNotice(null);
+  };
+
+  const handleSaveEditSchool = async (code: string) => {
+    const cleanSchoolName = sanitizeSchoolName(editSchoolName);
+    const cleanSchoolId = normalizeSchoolId(editSchoolId);
+    if (!cleanSchoolName) {
+      setNotice({ type: 'err', text: 'School Name cannot be empty.' });
+      return;
+    }
+    if (!cleanSchoolId || !SCHOOL_ID_REGEX.test(cleanSchoolId)) {
+      setNotice({
+        type: 'err',
+        text: 'School ID must contain letters, numbers, or hyphens only.',
+      });
+      return;
+    }
+    setBusyCode(code);
+    setNotice(null);
+    try {
+      await updateSerialKeySchool(code, cleanSchoolName, cleanSchoolId);
+      setEditingCode(null);
+      setNotice({
+        type: 'ok',
+        text: `Updated ${code} for ${cleanSchoolName} (${cleanSchoolId}).`,
+      });
+      await refreshKeys();
+    } catch (err) {
+      setNotice({
+        type: 'err',
+        text: extractReadableError(err, `Failed to update school details for ${code}.`),
+      });
+    } finally {
+      setBusyCode(null);
     }
   };
 
@@ -246,6 +330,8 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
       if (!q) return true;
       return (
         k.code.toLowerCase().includes(q) ||
+        k.schoolName.toLowerCase().includes(q) ||
+        k.schoolId.toLowerCase().includes(q) ||
         k.note.toLowerCase().includes(q) ||
         k.usedMachine.toLowerCase().includes(q)
       );
@@ -265,7 +351,7 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
               Owner Serial Key Generator &amp; Licensing
             </h2>
             <p className="text-xs text-[var(--app-ink-muted)]">
-              Each Serial Number works once during Windows installation unless reactivated here.
+              Each Serial Number is locked to its School Name &amp; School ID and works once unless reactivated here.
             </p>
           </div>
         </div>
@@ -368,6 +454,44 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
               <div className="text-xs font-semibold text-[var(--app-ink)]">
                 Generate New One-Time Serial Numbers
               </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="sn-school-name-input"
+                    className="block text-[11px] font-medium text-[var(--app-ink-muted)]"
+                  >
+                    School Name <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="sn-school-name-input"
+                    type="text"
+                    required
+                    maxLength={SCHOOL_NAME_MAX_LENGTH}
+                    value={schoolNameInput}
+                    onChange={(e) => setSchoolNameInput(e.target.value)}
+                    placeholder="e.g., Tinawagan National High School"
+                    className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="sn-school-id-input"
+                    className="block text-[11px] font-medium text-[var(--app-ink-muted)]"
+                  >
+                    School ID <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="sn-school-id-input"
+                    type="text"
+                    required
+                    maxLength={SCHOOL_ID_MAX_LENGTH}
+                    value={schoolIdInput}
+                    onChange={(e) => setSchoolIdInput(e.target.value)}
+                    placeholder="e.g., 301982"
+                    className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 font-mono text-xs text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+              </div>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                 <div className="w-full sm:w-36">
                   <label
@@ -389,15 +513,19 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
                   />
                 </div>
                 <div className="flex-1">
-                  <label className="block text-[11px] font-medium text-[var(--app-ink-muted)]">
-                    Batch / School Label (Optional)
+                  <label
+                    htmlFor="sn-note-input"
+                    className="block text-[11px] font-medium text-[var(--app-ink-muted)]"
+                  >
+                    Batch / Note (Optional)
                   </label>
                   <input
+                    id="sn-note-input"
                     type="text"
                     maxLength={120}
                     value={noteInput}
                     onChange={(e) => setNoteInput(e.target.value)}
-                    placeholder="e.g., District Batch 1 or School Name"
+                    placeholder="e.g., District Batch 1 or PC Lab"
                     className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:outline-none"
                   />
                 </div>
@@ -416,15 +544,25 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
                 </button>
               </div>
 
-              {newlyGenerated.length > 0 && (
+              {newlyGenerated && newlyGenerated.codes.length > 0 && (
                 <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-3 dark:border-teal-800 dark:bg-[#193028]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-teal-900 dark:text-[#b7e8d6]">
-                      Newly Generated Keys (Ready for Setup Installer):
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] text-teal-900 dark:text-[#b7e8d6]">
+                      <span className="font-semibold">
+                        Newly Generated Keys for {newlyGenerated.schoolName}
+                      </span>{' '}
+                      <span className="font-mono opacity-80">
+                        (ID: {newlyGenerated.schoolId})
+                      </span>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => copyText(newlyGenerated.join('\n'), 'batch')}
+                      onClick={() =>
+                        copyText(
+                          `School Name: ${newlyGenerated.schoolName}\nSchool ID: ${newlyGenerated.schoolId}\n${newlyGenerated.codes.join('\n')}`,
+                          'batch'
+                        )
+                      }
                       className="inline-flex items-center gap-1 rounded border border-teal-300 bg-white px-2 py-0.5 text-[11px] font-medium text-teal-800 hover:bg-teal-100 dark:border-teal-700 dark:bg-[#142620] dark:text-[#7fd4b8]"
                     >
                       {copiedCode === 'batch' ? (
@@ -432,11 +570,11 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
                       ) : (
                         <Copy className="h-3 w-3" />
                       )}
-                      {copiedCode === 'batch' ? 'Copied All' : 'Copy All'}
+                      {copiedCode === 'batch' ? 'Copied All' : 'Copy Details & Keys'}
                     </button>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {newlyGenerated.map((code) => (
+                    {newlyGenerated.codes.map((code) => (
                       <button
                         key={code}
                         type="button"
@@ -489,7 +627,7 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search key, label, PC..."
+                    placeholder="Search key, school, ID, PC..."
                     className="w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] py-1.5 pr-3 pl-8 text-xs text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:outline-none"
                   />
                 </div>
@@ -512,7 +650,7 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
                   <tr>
                     <th className="px-3.5 py-2.5">Serial Number</th>
                     <th className="px-3.5 py-2.5">Status</th>
-                    <th className="px-3.5 py-2.5">Label / Batch</th>
+                    <th className="px-3.5 py-2.5">School &amp; ID</th>
                     <th className="px-3.5 py-2.5">Usage &amp; PC</th>
                     <th className="px-3.5 py-2.5 text-right">Actions</th>
                   </tr>
@@ -533,6 +671,7 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
                   ) : (
                     filteredKeys.map((item) => {
                       const isBusy = busyCode === item.code;
+                      const isEditing = editingCode === item.code;
                       return (
                         <tr key={item.code} className="hover:bg-[var(--app-surface-muted)]/40">
                           <td className="px-3.5 py-2.5 whitespace-nowrap">
@@ -570,7 +709,64 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
                             )}
                           </td>
                           <td className="px-3.5 py-2.5 text-[var(--app-ink-secondary)]">
-                            {item.note || '—'}
+                            {isEditing ? (
+                              <div className="space-y-1.5 min-w-[200px]">
+                                <input
+                                  type="text"
+                                  maxLength={SCHOOL_NAME_MAX_LENGTH}
+                                  value={editSchoolName}
+                                  onChange={(e) => setEditSchoolName(e.target.value)}
+                                  placeholder="School Name"
+                                  className="w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 text-xs text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+                                />
+                                <input
+                                  type="text"
+                                  maxLength={SCHOOL_ID_MAX_LENGTH}
+                                  value={editSchoolId}
+                                  onChange={(e) => setEditSchoolId(e.target.value)}
+                                  placeholder="School ID"
+                                  className="w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 font-mono text-xs text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+                                />
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleSaveEditSchool(item.code)}
+                                    className="rounded bg-teal-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+                                  >
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingCode(null)}
+                                    className="rounded border border-[var(--app-border)] px-2 py-0.5 text-[11px] text-[var(--app-ink-muted)]"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                {item.schoolName && item.schoolId ? (
+                                  <>
+                                    <div className="font-medium text-[var(--app-ink)]">
+                                      {item.schoolName}
+                                    </div>
+                                    <div className="font-mono text-[11px] text-[var(--app-ink-muted)]">
+                                      ID: {item.schoolId}
+                                      {item.note ? ` · ${item.note}` : ''}
+                                    </div>
+                                  </>
+                                ) : (
+                                  <div className="text-amber-700 dark:text-[#ebd090]">
+                                    <span className="font-medium">Not assigned</span>
+                                    {item.note ? (
+                                      <span className="text-[var(--app-ink-muted)]"> · {item.note}</span>
+                                    ) : null}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="px-3.5 py-2.5 text-[var(--app-ink-muted)] whitespace-nowrap">
                             <div>
@@ -583,6 +779,17 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
                           </td>
                           <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
+                              {!isEditing && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleStartEditSchool(item)}
+                                  title="Assign or edit School Name & ID"
+                                  className="rounded-md p-1 text-[var(--app-ink-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)] disabled:opacity-60"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               {item.status !== 'available' && (
                                 <button
                                   type="button"

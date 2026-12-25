@@ -27,6 +27,17 @@ service cloud.firestore {
         && id.size() <= 128
         && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
+    function isValidSchoolName(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 150;
+    }
+    function isValidSchoolId(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 30
+        && val.matches('^[A-Za-z0-9\\-]+$');
+    }
     function isAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
@@ -49,6 +60,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'code',
+          'schoolName',
+          'schoolId',
           'status',
           'note',
           'usedMachine',
@@ -61,6 +74,8 @@ service cloud.firestore {
         && data.code is string
         && data.code.size() == 18
         && data.code.matches('^PRG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$')
+        && (!('schoolName' in data) || isValidSchoolName(data.schoolName))
+        && (!('schoolId' in data) || isValidSchoolId(data.schoolId))
         && data.status is string
         && data.status in ['available', 'used', 'revoked']
         && data.note is string
@@ -88,6 +103,10 @@ service cloud.firestore {
     function isOneTimeInstallerActivation(serialId) {
       return existing().status == 'available'
         && incoming().status == 'used'
+        && ('schoolName' in existing())
+        && isValidSchoolName(existing().schoolName)
+        && ('schoolId' in existing())
+        && isValidSchoolId(existing().schoolId)
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status',
           'usedMachine',
@@ -97,6 +116,8 @@ service cloud.firestore {
         ])
         && incoming().code == serialId
         && incoming().code == existing().code
+        && incoming().schoolName == existing().schoolName
+        && incoming().schoolId == existing().schoolId
         && incoming().note == existing().note
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
@@ -114,6 +135,10 @@ service cloud.firestore {
       allow create: if isAdmin()
         && isValidSerialId(serialId)
         && isValidSerialKey(incoming())
+        && ('schoolName' in incoming())
+        && isValidSchoolName(incoming().schoolName)
+        && ('schoolId' in incoming())
+        && isValidSchoolId(incoming().schoolId)
         && incoming().code == serialId
         && incoming().status == 'available'
         && incoming().activationCount == 0
@@ -133,6 +158,8 @@ service cloud.firestore {
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly([
+              'schoolName',
+              'schoolId',
               'status',
               'note',
               'usedMachine',

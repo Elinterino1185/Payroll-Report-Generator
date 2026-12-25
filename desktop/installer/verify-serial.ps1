@@ -1,15 +1,41 @@
 param(
-  [string]$SerialKey = ""
+  [string]$SerialKey = "",
+  [string]$SchoolName = "",
+  [string]$SchoolId = ""
 )
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
+if ([string]::IsNullOrWhiteSpace($SchoolName)) {
+  $SchoolName = [string]$env:PRG_SCHOOL_NAME
+}
+if ([string]::IsNullOrWhiteSpace($SchoolId)) {
+  $SchoolId = [string]$env:PRG_SCHOOL_ID
+}
 if ([string]::IsNullOrWhiteSpace($SerialKey)) {
   $SerialKey = [string]$env:PRG_SERIAL_KEY
 }
 
-$sn = ([string]$SerialKey).Trim().ToUpper() -replace '\s+', ''
+$cleanSchoolName = ([string]$SchoolName).Trim() -replace '\s+', ' '
+$cleanSchoolId   = ([string]$SchoolId).Trim() -replace '\s+', ''
+$sn              = ([string]$SerialKey).Trim().ToUpper() -replace '\s+', ''
+
+if ([string]::IsNullOrWhiteSpace($cleanSchoolName)) {
+  Write-Output "Please enter your School Name before installing."
+  exit 2
+}
+
+if ([string]::IsNullOrWhiteSpace($cleanSchoolId)) {
+  Write-Output "Please enter your School ID before installing."
+  exit 2
+}
+
+if ($cleanSchoolId -notmatch '^[A-Za-z0-9\-]+$') {
+  Write-Output "Invalid School ID format. Please use letters, numbers, or hyphens only."
+  exit 2
+}
 
 if ([string]::IsNullOrWhiteSpace($sn)) {
   Write-Output "Please enter your Serial Number before installing."
@@ -20,6 +46,9 @@ if ($sn -notmatch '^PRG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$') {
   Write-Output "Invalid Serial Number format. Expected format: PRG-XXXX-XXXX-XXXX."
   exit 2
 }
+
+$inputSchoolNameNorm = $cleanSchoolName.ToUpperInvariant()
+$inputSchoolIdNorm   = $cleanSchoolId.ToUpperInvariant()
 
 $projectId  = "manifest-classifier-43zd3"
 $databaseId = "ai-studio-payrollgenerator-fb7b3d3a-78b7-4a12-8fc9-a873f27e2b65"
@@ -66,6 +95,29 @@ if ($status -eq "revoked") {
 if ($status -ne "available") {
   Write-Output "Serial Number '$sn' is not active for installation."
   exit 8
+}
+
+$storedSchoolName = ""
+$storedSchoolId = ""
+try {
+  if ($doc.fields.schoolName -and $doc.fields.schoolName.stringValue) {
+    $storedSchoolName = ([string]$doc.fields.schoolName.stringValue).Trim() -replace '\s+', ' '
+  }
+} catch {}
+try {
+  if ($doc.fields.schoolId -and $doc.fields.schoolId.stringValue) {
+    $storedSchoolId = ([string]$doc.fields.schoolId.stringValue).Trim() -replace '\s+', ''
+  }
+} catch {}
+
+if ([string]::IsNullOrWhiteSpace($storedSchoolName) -or [string]::IsNullOrWhiteSpace($storedSchoolId)) {
+  Write-Output "This Serial Number is not assigned to a School Name and School ID yet. Please ask the software owner to update or reissue this key."
+  exit 11
+}
+
+if (($storedSchoolName.ToUpperInvariant() -ne $inputSchoolNameNorm) -or ($storedSchoolId.ToUpperInvariant() -ne $inputSchoolIdNorm)) {
+  Write-Output "The School Name or School ID does not match Serial Number '$sn'. Please double-check all three entries and try again."
+  exit 12
 }
 
 $currentCount = 0

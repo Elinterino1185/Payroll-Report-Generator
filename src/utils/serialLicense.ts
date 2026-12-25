@@ -17,6 +17,10 @@ export const OWNER_ADMIN_EMAIL = 'lino.interino3rd@gmail.com';
 export const SERIAL_KEYS_COLLECTION = 'serial_keys';
 export const SERIAL_CODE_REGEX = /^PRG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 
+export const SCHOOL_ID_REGEX = /^[A-Za-z0-9\-]+$/;
+export const SCHOOL_NAME_MAX_LENGTH = 150;
+export const SCHOOL_ID_MAX_LENGTH = 30;
+
 // Unambiguous uppercase alphanumeric set (excludes 0, O, 1, I)
 const SERIAL_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -24,6 +28,8 @@ export type SerialKeyStatus = 'available' | 'used' | 'revoked';
 
 export interface SerialKeyRecord {
   code: string;
+  schoolName: string;
+  schoolId: string;
   status: SerialKeyStatus;
   note: string;
   usedMachine: string;
@@ -45,6 +51,14 @@ export function isOwnerAdminUser(): boolean {
 
 export function normalizeSerialCode(raw: string): string {
   return raw.trim().toUpperCase().replace(/\s+/g, '');
+}
+
+export function sanitizeSchoolName(raw: string): string {
+  return String(raw || '').trim().replace(/\s+/g, ' ').slice(0, SCHOOL_NAME_MAX_LENGTH);
+}
+
+export function normalizeSchoolId(raw: string): string {
+  return String(raw || '').trim().replace(/\s+/g, '').toUpperCase().slice(0, SCHOOL_ID_MAX_LENGTH);
 }
 
 export function createRandomSerialCode(): string {
@@ -94,6 +108,8 @@ export async function listSerialKeys(maxCount = 200): Promise<SerialKeyRecord[]>
         statusRaw === 'used' || statusRaw === 'revoked' ? statusRaw : 'available';
       return {
         code: String(data.code || d.id),
+        schoolName: String(data.schoolName || ''),
+        schoolId: String(data.schoolId || ''),
         status,
         note: String(data.note || ''),
         usedMachine: String(data.usedMachine || ''),
@@ -111,11 +127,21 @@ export async function listSerialKeys(maxCount = 200): Promise<SerialKeyRecord[]>
 
 export async function generateSerialKeys(
   count: number,
+  schoolName: string,
+  schoolId: string,
   note: string
 ): Promise<string[]> {
   const uid = auth.currentUser?.uid;
   if (!uid) {
     throw new Error('Owner sign-in is required to generate serial keys.');
+  }
+  const cleanSchoolName = sanitizeSchoolName(schoolName);
+  if (!cleanSchoolName) {
+    throw new Error('Please enter the School Name before generating serial keys.');
+  }
+  const cleanSchoolId = normalizeSchoolId(schoolId);
+  if (!cleanSchoolId || !SCHOOL_ID_REGEX.test(cleanSchoolId)) {
+    throw new Error('Please enter a valid School ID (letters, numbers, or hyphens only).');
   }
   const safeCount = Math.max(1, Math.min(500, Math.round(count)));
   const cleanNote = sanitizeNote(note);
@@ -139,6 +165,8 @@ export async function generateSerialKeys(
         const ref = doc(db, SERIAL_KEYS_COLLECTION, code);
         batch.set(ref, {
           code,
+          schoolName: cleanSchoolName,
+          schoolId: cleanSchoolId,
           status: 'available',
           note: cleanNote,
           usedMachine: '',
@@ -154,6 +182,35 @@ export async function generateSerialKeys(
     return generatedCodes;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, SERIAL_KEYS_COLLECTION);
+  }
+}
+
+export async function updateSerialKeySchool(
+  code: string,
+  schoolName: string,
+  schoolId: string
+): Promise<void> {
+  const cleanCode = normalizeSerialCode(code);
+  if (!SERIAL_CODE_REGEX.test(cleanCode)) {
+    throw new Error('Invalid serial key format.');
+  }
+  const cleanSchoolName = sanitizeSchoolName(schoolName);
+  if (!cleanSchoolName) {
+    throw new Error('Please enter a valid School Name.');
+  }
+  const cleanSchoolId = normalizeSchoolId(schoolId);
+  if (!cleanSchoolId || !SCHOOL_ID_REGEX.test(cleanSchoolId)) {
+    throw new Error('Please enter a valid School ID (letters, numbers, or hyphens only).');
+  }
+  const path = `${SERIAL_KEYS_COLLECTION}/${cleanCode}`;
+  try {
+    await updateDoc(doc(db, SERIAL_KEYS_COLLECTION, cleanCode), {
+      schoolName: cleanSchoolName,
+      schoolId: cleanSchoolId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

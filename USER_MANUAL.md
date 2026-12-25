@@ -110,5 +110,5 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 - **A scanned PDF or photo did not read offline**: Digital PDFs work offline; camera photos and scanned paper PDFs need **Online Mode** turned on at the bottom-left.
 - **A DTR PDF says "Unmatched"**: Check the spelling of the last name in **DataSet**, or simply choose the employee manually from the dropdown box before clicking **Apply**.
 - **Windows shows "Windows protected your PC" during install**: Click **More info**, then click **Run anyway** to install normally.
-- **Installing asks for a Serial Number**: Connect to the internet before running the Windows installer and enter an active Serial Number (`PRG-XXXX-XXXX-XXXX`) provided by the software owner. Each key works one time unless reactivated.
+- **Installing asks for School Name, School ID & Serial Number**: Connect to the internet before running the Windows installer and enter your assigned **School Name**, **School ID**, and active **Serial Number** (`PRG-XXXX-XXXX-XXXX`) provided by the software owner. All three must match, and each key works one time unless reactivated.
 - **Clear school details to start fresh**: Click **Reset to School Defaults** in **School Settings** to clear school headers, signatories, and holidays back to blank without erasing DTR entries.

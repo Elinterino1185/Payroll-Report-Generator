@@ -10,7 +10,9 @@ import {
   HelpCircle,
   History,
   Laptop,
+  Loader2,
   Mail,
+  Maximize2,
   Search,
   Settings,
   ShieldCheck,
@@ -19,6 +21,11 @@ import {
   X,
 } from 'lucide-react';
 import { DtrAppSection } from '../../types/dtr';
+import {
+  MANUAL_VISUAL_SPECS,
+  renderManualVisualDataUrl,
+} from '../../utils/manualVisuals';
+import { downloadUserManualPdf } from '../../utils/manualPdfExport';
 
 interface UserManualViewProps {
   appVersion?: string;
@@ -653,9 +660,9 @@ const MANUAL_SECTIONS: ManualSection[] = [
               'For new school desktop apps, Windows may show this screen the first time you open the installer. Click More info, then click Run anyway to continue installing normally.',
           },
           {
-            lead: 'Installing asks for a Serial Number',
+            lead: 'Installing asks for School Name, School ID & Serial Number',
             detail:
-              'Before installing the Windows desktop app, connect to the internet and enter a valid Serial Number (PRG-XXXX-XXXX-XXXX) provided by the software owner. Each Serial Number works once unless reactivated.',
+              'Before installing the Windows desktop app, connect to the internet and enter your assigned School Name, School ID, and Serial Number (PRG-XXXX-XXXX-XXXX) provided by the software owner. All three must match, and each key works once unless reactivated.',
           },
           {
             lead: 'Want to clear old school name/signatories to set up a different school?',
@@ -668,211 +675,68 @@ const MANUAL_SECTIONS: ManualSection[] = [
   },
 ];
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+function ManualVisualFigure({
+  sectionId,
+  onZoom,
+}: {
+  sectionId: string;
+  onZoom: (sectionId: string) => void;
+}) {
+  const spec = MANUAL_VISUAL_SPECS[sectionId];
+  const src = useMemo(() => renderManualVisualDataUrl(sectionId), [sectionId]);
 
-function buildDownloadableGuideHtml(appVersion: string): string {
-  const tocHtml = MANUAL_SECTIONS.map(
-    (s) =>
-      `<li><a href="#${escapeHtml(s.id)}"><span>${escapeHtml(s.number)}</span> ${escapeHtml(s.shortTitle)} — ${escapeHtml(s.title)}</a></li>`
-  ).join('\n');
+  if (!spec || !src) return null;
 
-  const bodyHtml = MANUAL_SECTIONS.map((s) => {
-    const blocksHtml = s.blocks
-      .map(
-        (b) => `
-        <div class="block">
-          <h3>${escapeHtml(b.heading)}</h3>
-          <ul>
-            ${b.points
-              .map(
-                (p) =>
-                  `<li><strong>${escapeHtml(p.lead)}:</strong> ${escapeHtml(p.detail)}</li>`
-              )
-              .join('')}
-          </ul>
-        </div>`
-      )
-      .join('');
+  return (
+    <figure className="mt-5 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]/40">
+      <div className="relative group">
+        <button
+          type="button"
+          onClick={() => onZoom(sectionId)}
+          aria-label={`Enlarge ${spec.figureNumber}`}
+          className="block w-full cursor-zoom-in text-left focus:outline-none focus:ring-2 focus:ring-teal-600/40"
+        >
+          <img
+            src={src}
+            alt={`${spec.figureNumber}: ${spec.caption}`}
+            className="w-full h-auto bg-white object-contain"
+          />
+          <span className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-sm transition-opacity group-hover:border-teal-600 group-hover:text-teal-800">
+            <Maximize2 className="h-3 w-3" />
+            Click to enlarge
+          </span>
+        </button>
+      </div>
 
-    const tipHtml = s.tip
-      ? `<div class="tip"><strong>Helpful Tip:</strong> ${escapeHtml(s.tip)}</div>`
-      : '';
+      <figcaption className="border-t border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-3.5 space-y-3">
+        <p className="text-xs italic text-[var(--app-ink-muted)]">
+          <strong className="not-italic font-semibold text-[var(--app-ink)]">
+            {spec.figureNumber}:
+          </strong>{' '}
+          {spec.caption}
+        </p>
 
-    return `
-      <section id="${escapeHtml(s.id)}" class="chapter">
-        <div class="chapter-num">Chapter ${escapeHtml(s.number)}</div>
-        <h2>${escapeHtml(s.title)}</h2>
-        <p class="summary">${escapeHtml(s.summary)}</p>
-        ${blocksHtml}
-        ${tipHtml}
-      </section>`;
-  }).join('\n');
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Payroll Report Generator User Guide (v${escapeHtml(appVersion)})</title>
-  <style>
-    :root {
-      --bg: #f6f8f7;
-      --card: #ffffff;
-      --ink: #1b2823;
-      --muted: #55665f;
-      --accent: #186452;
-      --accent-soft: #e9f4f0;
-      --border: #dce5e0;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 36px 20px 64px;
-      background: var(--bg);
-      color: var(--ink);
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      font-size: 15.5px;
-      line-height: 1.75;
-    }
-    .container {
-      max-width: 820px;
-      margin: 0 auto;
-    }
-    header {
-      background: #14362c;
-      color: #f3faf7;
-      border-radius: 14px;
-      padding: 28px 32px;
-      margin-bottom: 24px;
-    }
-    header .badge {
-      display: inline-block;
-      font-size: 12px;
-      font-weight: 600;
-      color: #9ed7c3;
-      margin-bottom: 6px;
-    }
-    header h1 {
-      margin: 0;
-      font-size: 26px;
-      line-height: 1.25;
-    }
-    header p {
-      margin: 8px 0 0;
-      color: #cfe1da;
-      font-size: 14.5px;
-    }
-    .toc {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px 24px;
-      margin-bottom: 24px;
-    }
-    .toc h2 {
-      margin: 0 0 12px;
-      font-size: 14px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--muted);
-    }
-    .toc ul {
-      list-style: none;
-      padding: 0;
-      margin: 0;
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 8px 18px;
-    }
-    .toc a {
-      color: var(--ink);
-      text-decoration: none;
-      font-size: 14px;
-    }
-    .toc a:hover { color: var(--accent); text-decoration: underline; }
-    .toc span {
-      font-weight: 700;
-      color: var(--accent);
-      margin-right: 4px;
-    }
-    .chapter {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 24px 28px;
-      margin-bottom: 18px;
-      page-break-inside: avoid;
-    }
-    .chapter-num {
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--accent);
-    }
-    .chapter h2 {
-      margin: 4px 0 6px;
-      font-size: 20px;
-      color: var(--ink);
-    }
-    .summary {
-      margin: 0 0 16px;
-      color: var(--muted);
-      font-size: 14.5px;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 12px;
-    }
-    .block { margin-bottom: 16px; }
-    .block:last-of-type { margin-bottom: 0; }
-    .block h3 {
-      margin: 0 0 8px;
-      font-size: 15.5px;
-      color: var(--ink);
-    }
-    .block ul {
-      margin: 0;
-      padding-left: 20px;
-    }
-    .block li {
-      margin-bottom: 9px;
-    }
-    .tip {
-      margin-top: 16px;
-      background: var(--accent-soft);
-      border-left: 4px solid var(--accent);
-      border-radius: 8px;
-      padding: 12px 14px;
-      font-size: 14px;
-      color: #144337;
-    }
-    @media print {
-      body { background: #ffffff; padding: 0; }
-      header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <header>
-      <div class="badge">Easy Step-by-Step Guide · Version ${escapeHtml(appVersion)}</div>
-      <h1>Payroll Report Generator User Guide</h1>
-      <p>Written for everyday school users—no technical background needed. Open anytime offline, or press Ctrl+P to print.</p>
-    </header>
-    <nav class="toc">
-      <h2>Jump to a Topic</h2>
-      <ul>${tocHtml}</ul>
-    </nav>
-    ${bodyHtml}
-  </div>
-</body>
-</html>`;
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {spec.callouts.map((c) => (
+            <div
+              key={c.num}
+              className="flex items-start gap-2 text-xs leading-relaxed text-[var(--app-ink-secondary)]"
+            >
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-600 text-[11px] font-bold text-white">
+                {c.num}
+              </span>
+              <span>
+                <strong className="font-semibold text-[var(--app-ink)]">
+                  {c.label}:
+                </strong>{' '}
+                {c.desc}
+              </span>
+            </div>
+          ))}
+        </div>
+      </figcaption>
+    </figure>
+  );
 }
 
 export function UserManualView({
@@ -881,6 +745,8 @@ export function UserManualView({
 }: UserManualViewProps) {
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>('all');
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [zoomedSectionId, setZoomedSectionId] = useState<string | null>(null);
 
   const filteredSections = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -904,18 +770,25 @@ export function UserManualView({
     });
   }, [query, selectedId]);
 
-  const handleDownloadGuide = () => {
-    const html = buildDownloadableGuideHtml(appVersion);
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'Payroll Report Generator User Guide.html';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  const handleDownloadPdf = () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    // Yield briefly so the spinner paints before generating the multi-page PDF.
+    setTimeout(() => {
+      try {
+        downloadUserManualPdf(
+          MANUAL_SECTIONS,
+          appVersion,
+          'Payroll Report Generator User Guide.pdf'
+        );
+      } finally {
+        setExportingPdf(false);
+      }
+    }, 40);
   };
+
+  const zoomedSpec = zoomedSectionId ? MANUAL_VISUAL_SPECS[zoomedSectionId] : null;
+  const zoomedSrc = zoomedSectionId ? renderManualVisualDataUrl(zoomedSectionId) : null;
 
   return (
     <div className="space-y-6">
@@ -935,18 +808,23 @@ export function UserManualView({
               </span>
             </div>
             <p className="mt-1 text-sm text-[var(--app-ink-muted)]">
-              Friendly, step-by-step instructions for beginners and everyday school users.
+              Illustrated, step-by-step instructions for beginners and everyday school users.
             </p>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={handleDownloadGuide}
-          className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-[#f3faf7] transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap shrink-0"
+          disabled={exportingPdf}
+          onClick={handleDownloadPdf}
+          className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-[#f3faf7] transition-colors hover:bg-teal-800 disabled:opacity-70 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap shrink-0"
         >
-          <Download className="h-4 w-4" />
-          Download User Guide
+          {exportingPdf ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Download className="h-4 w-4" />
+          )}
+          {exportingPdf ? 'Preparing PDF...' : 'Download User Guide (PDF)'}
         </button>
       </div>
 
@@ -1104,6 +982,11 @@ export function UserManualView({
                     )}
                   </div>
 
+                  <ManualVisualFigure
+                    sectionId={sec.id}
+                    onZoom={setZoomedSectionId}
+                  />
+
                   <div className="mt-5 space-y-5">
                     {sec.blocks.map((block) => (
                       <div key={block.heading}>
@@ -1141,6 +1024,55 @@ export function UserManualView({
           )}
         </div>
       </div>
+
+      {/* Enlarged Visual Lightbox Modal */}
+      {zoomedSpec && zoomedSrc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          onClick={() => setZoomedSectionId(null)}
+        >
+          <div
+            className="w-full max-w-5xl overflow-hidden rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-[var(--app-border)] px-5 py-3">
+              <div className="text-sm font-semibold text-[var(--app-ink)]">
+                {zoomedSpec.figureNumber}: {zoomedSpec.caption}
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomedSectionId(null)}
+                aria-label="Close preview"
+                className="rounded-lg p-1.5 text-[var(--app-ink-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="bg-slate-50 p-3 sm:p-4">
+              <img
+                src={zoomedSrc}
+                alt={`${zoomedSpec.figureNumber}: ${zoomedSpec.caption}`}
+                className="w-full h-auto rounded-lg border border-slate-200 bg-white"
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-2 border-t border-[var(--app-border)] px-5 py-3.5 sm:grid-cols-2">
+              {zoomedSpec.callouts.map((c) => (
+                <div key={c.num} className="flex items-start gap-2 text-xs text-[var(--app-ink-secondary)]">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-600 text-[11px] font-bold text-white">
+                    {c.num}
+                  </span>
+                  <span>
+                    <strong className="font-semibold text-[var(--app-ink)]">
+                      {c.label}:
+                    </strong>{' '}
+                    {c.desc}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
