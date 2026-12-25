@@ -65,6 +65,7 @@ interface ImportDtrViewProps {
     }[],
     options?: { stayOnImport?: boolean; autoSwitchPeriod?: boolean }
   ) => void;
+  onChangeMonthYear?: (month: number, year: number) => void;
   onOpenWorksheet?: (employeeId: string) => void;
 }
 
@@ -79,6 +80,7 @@ export function ImportDtrView({
   effectiveOnline = true,
   onSwitchOnline,
   onApplyRecords,
+  onChangeMonthYear,
   onOpenWorksheet,
 }: ImportDtrViewProps) {
   const [staged, setStaged] = useState<StagedDtrImportItem[]>([]);
@@ -163,6 +165,7 @@ export function ImportDtrView({
       fileName: f.name,
       reason: 'Same file selected twice — skipped',
     }));
+    const periodCounts = new Map<string, { m: number; y: number; count: number }>();
 
     try {
       await parseDtrFilesBatch(uniqueFiles, {
@@ -253,24 +256,21 @@ export function ImportDtrView({
             }
 
             if (!matchedEmployeeId) {
-              // Keep readable unmatched DTRs in the Extracted DTR Queue so the user can assign them from the dropdown
-              unmatchedForFile.push({
-                id: `staged_${Date.now()}_${i}_${rIdx}_unmatched`,
+              disForFile.push({
+                id: `dis_${Date.now()}_${i}_${rIdx}_nonroster`,
                 fileName: result.fileName,
-                record: {
-                  ...rec,
-                  note: rec.note
-                    ? `${rec.note} — Pick the employee from the dropdown and click Apply to Worksheet.`
-                    : 'Not auto-matched to DataSet — pick the employee from the dropdown and click Apply to Worksheet.',
-                },
-                matchedEmployeeId: null,
-                matchConfidence: 'unmatched',
-                applied: false,
+                employeeName: rec.employeeName || 'Unmatched employee',
+                empNo: rec.empNo || '',
+                reason: rec.employeeName
+                  ? `"${rec.employeeName}" is not in your DataSet roster — skipped`
+                  : 'Not in your DataSet roster — skipped',
               });
               continue;
             }
 
-            const dedupKey = `${matchedEmployeeId}:${rec.month || month}:${rec.year || year}`;
+            const recMonth = rec.month >= 1 && rec.month <= 12 ? rec.month : month;
+            const recYear = rec.year >= 2000 && rec.year <= 2100 ? rec.year : year;
+            const dedupKey = `${matchedEmployeeId}:${recMonth}:${recYear}`;
             if (seenKeys.has(dedupKey)) {
               disForFile.push({
                 id: `dup_${Date.now()}_${i}_${rIdx}`,
@@ -282,6 +282,10 @@ export function ImportDtrView({
               continue;
             }
             seenKeys.add(dedupKey);
+            const pKey = `${recYear}-${recMonth}`;
+            const prevP = periodCounts.get(pKey);
+            if (prevP) prevP.count += 1;
+            else periodCounts.set(pKey, { m: recMonth, y: recYear, count: 1 });
 
             autoAppliedForFile.push({
               id: `staged_${Date.now()}_${i}_${rIdx}`,
@@ -336,6 +340,23 @@ export function ImportDtrView({
         },
       });
 
+      let dominantMonth = month;
+      let dominantYear = year;
+      let bestCount = -1;
+      for (const entry of periodCounts.values()) {
+        if (entry.count > bestCount) {
+          bestCount = entry.count;
+          dominantMonth = entry.m;
+          dominantYear = entry.y;
+        }
+      }
+      const periodChanged =
+        appliedTotal > 0 && (dominantMonth !== month || dominantYear !== year);
+      if (periodChanged && onChangeMonthYear) {
+        onChangeMonthYear(dominantMonth, dominantYear);
+      }
+      const targetPeriodLabel = `${MONTH_NAMES[dominantMonth - 1]} ${dominantYear}`;
+
       if (failedCount > 0 && appliedTotal === 0 && needsMatchTotal === 0) {
         const msg =
           firstError || `Unable to read ${failedCount} uploaded file${failedCount > 1 ? 's' : ''}.`;
@@ -347,7 +368,7 @@ export function ImportDtrView({
         });
       } else if (needsMatchTotal > 0) {
         const parts: string[] = [];
-        if (appliedTotal > 0) parts.push(`${appliedTotal} loaded`);
+        if (appliedTotal > 0) parts.push(`${appliedTotal} loaded into ${targetPeriodLabel}`);
         parts.push(`${needsMatchTotal} need manual matching`);
         if (modalSkipped.length > 0) parts.push(`${modalSkipped.length} skipped`);
         setUploadModalSummary({
@@ -358,22 +379,29 @@ export function ImportDtrView({
           skipped: modalSkipped.length > 0 ? modalSkipped : undefined,
         });
       } else if (failedCount > 0 || modalSkipped.length > 0) {
-        const msg = `Loaded ${appliedTotal} DTR${appliedTotal === 1 ? '' : 's'}; ${modalSkipped.length} item${modalSkipped.length === 1 ? '' : 's'} skipped.`;
+        const msg = `Loaded ${appliedTotal} DTR${appliedTotal === 1 ? '' : 's'} into ${targetPeriodLabel}; ${modalSkipped.length} skipped.`;
         if (failedCount > 0) {
           setErrorMsg(
-            `${failedCount} file${failedCount > 1 ? 's' : ''} could not be read and ${failedCount > 1 ? 'were' : 'was'} listed under Disregarded below. All other files were loaded.`
+            `${failedCount} file${failedCount > 1 ? 's' : ''} could not be read and ${failedCount > 1 ? 'were' : 'was'} listed under Disregarded below. All matched roster DTRs were loaded.`
           );
         }
         setUploadModalSummary({
           type: appliedTotal > 0 ? 'warning' : 'error',
           headline: msg,
-          detail: appliedTotal > 0 ? 'Matched DTRs were loaded into employee worksheets.' : undefined,
+          detail: periodChanged
+            ? `Switched view to ${targetPeriodLabel}. Only DTRs matching employees in your DataSet roster were loaded.`
+            : appliedTotal > 0
+            ? 'Only DTRs matching employees in your DataSet roster were loaded.'
+            : 'No uploaded DTRs matched employees in your DataSet roster.',
           skipped: modalSkipped,
         });
       } else {
         setUploadModalSummary({
           type: 'success',
-          headline: `Loaded ${appliedTotal} DTR${appliedTotal === 1 ? '' : 's'} into matched employee worksheets.`,
+          headline: `Loaded ${appliedTotal} DTR${appliedTotal === 1 ? '' : 's'} into ${targetPeriodLabel}.`,
+          detail: periodChanged
+            ? `Switched view to ${targetPeriodLabel} so all loaded DTRs are shown immediately.`
+            : undefined,
         });
       }
     } catch (err) {

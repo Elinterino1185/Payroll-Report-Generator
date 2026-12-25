@@ -28,13 +28,26 @@ const distDir = process.env.DIST_DIR
   : path.resolve(__dirname, 'dist');
 const isProduction = process.env.NODE_ENV === 'production';
 
-function getGeminiClient(): GoogleGenAI | null {
+let cachedGeminiClient: GoogleGenAI | null = null;
+let cachedGeminiKey = '';
+
+function getGeminiClient(forceRecreate = false): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
+  if (forceRecreate || !cachedGeminiClient || cachedGeminiKey !== apiKey) {
+    cachedGeminiKey = apiKey;
+    cachedGeminiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: { 'User-Agent': 'aistudio-build' },
+        timeout: 90_000,
+        // Disable internal Request.clone() retries; outer loop sends fresh requests cleanly
+        // to avoid Node undici "TypeError: unusable" errors on large base64 PDF uploads.
+        retryOptions: { attempts: 1 },
+      },
+    });
+  }
+  return cachedGeminiClient;
 }
 
 const app = express();
@@ -1129,16 +1142,19 @@ RULES:
 
     const runModel = async (
       model: string,
-      thinkingLevel: 'minimal' | 'low'
+      thinkingLevel: 'minimal' | 'low',
+      forceNewClient = false
     ): Promise<Awaited<ReturnType<typeof ai.interactions.create>>> => {
+      const client = forceNewClient ? getGeminiClient(true) : ai;
+      if (!client) throw new Error('Server Gemini API key is not configured.');
       await acquireGeminiSlot();
       try {
-        return await ai.interactions.create({
+        return await client.interactions.create({
           model,
           store: false,
           generation_config: { thinking_level: thinkingLevel },
           input: [
-            contentBlock,
+            { ...contentBlock },
             {
               type: 'text',
               text: promptText,
@@ -1160,12 +1176,19 @@ RULES:
     let interaction: Awaited<ReturnType<typeof ai.interactions.create>> | null = null;
     let lastErr: unknown = null;
 
+    const isTransientClientError = (msg: string): boolean =>
+      /unusable|unexpected http client error|fetch failed|econnreset|etimedout|socket hang up|terminated|network/i.test(
+        msg
+      );
+
+    let needFreshClient = false;
     const primaryAvailable = (modelCooldownUntil.get(primaryModel) || 0) <= Date.now();
     if (primaryAvailable) {
       for (let i = 0; i < primaryBackoffs.length; i++) {
         if (primaryBackoffs[i] > 0) await sleep(primaryBackoffs[i]);
         try {
-          interaction = await runModel(primaryModel, 'minimal');
+          interaction = await runModel(primaryModel, 'minimal', needFreshClient);
+          needFreshClient = false;
           break;
         } catch (err: unknown) {
           lastErr = err;
@@ -1184,8 +1207,14 @@ RULES:
             break;
           }
 
+          const clientNetErr = isTransientClientError(msg);
+          if (clientNetErr) {
+            needFreshClient = true;
+          }
+
           const isRetryable =
             isRateLimit ||
+            clientNetErr ||
             status === 503 ||
             status === 500 ||
             status === 502 ||
@@ -1200,7 +1229,7 @@ RULES:
             }
           }
           console.warn(
-            `DTR parse: ${primaryModel} transient status ${status} (attempt ${i + 1}/${primaryBackoffs.length}); retrying.`
+            `DTR parse: ${primaryModel} transient ${clientNetErr ? 'http-client' : `status ${status}`} (attempt ${i + 1}/${primaryBackoffs.length}); retrying.`
           );
         }
       }
@@ -1208,7 +1237,7 @@ RULES:
 
     if (!interaction && (modelCooldownUntil.get(fallbackModel) || 0) <= Date.now()) {
       try {
-        interaction = await runModel(fallbackModel, 'low');
+        interaction = await runModel(fallbackModel, 'low', needFreshClient);
       } catch (err: unknown) {
         lastErr = err;
         const status = extractErrorStatus(err);
@@ -1309,8 +1338,13 @@ RULES:
       }
       recordIndexByKey.set(key, dedupedRecords.length);
 
+      const cleanedEmployeeName = String(rec.employeeName || '')
+        .replace(/\(\s*\d{1,8}\s*\)/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
       dedupedRecords.push({
-        employeeName: String(rec.employeeName || '').trim(),
+        employeeName: cleanedEmployeeName,
         empNo: String(rec.empNo || '').trim(),
         month: recMonth,
         year: recYear,
@@ -1350,6 +1384,13 @@ RULES:
       res.status(status).json({
         error:
           'API key error while reading the PDF. Please check your key in Settings > Secrets.',
+      });
+      return;
+    }
+
+    if (/unusable|unexpected http client error|fetch failed|econnreset|etimedout|socket hang up|terminated/i.test(message)) {
+      res.status(503).json({
+        error: 'Temporary connection error while scanning this DTR. Please re-upload the skipped file.',
       });
       return;
     }

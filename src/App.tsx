@@ -1765,6 +1765,10 @@ export default function App() {
                 effectiveOnline={effectiveOnline}
                 onSwitchOnline={() => setConnectionMode('online')}
                 onApplyRecords={handleApplyParsedDtrs}
+                onChangeMonthYear={(m, y) => {
+                  setMonth(m);
+                  setYear(y);
+                }}
                 onOpenWorksheet={(empId) => {
                   setActiveWorksheetEmployeeId(empId);
                   setSection('worksheets');

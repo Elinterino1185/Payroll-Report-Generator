@@ -336,7 +336,7 @@ export async function importDataSetFromExcel(
       scheduleTypeCol >= 0 ? parseScheduleTypeText(row[scheduleTypeCol]) : undefined;
     const scheduleType =
       explicitScheduleType ||
-      (foundFlexMarker ? 'flextime' : resolveScheduleType({ name }));
+      (foundFlexMarker ? 'flextime' : foundAnyScheduleTime ? 'fixed' : resolveScheduleType({ name }));
     const personnelCategory =
       (categoryCol >= 0 ? parseCategory(row[categoryCol]) : undefined) ||
       resolvePersonnelCategory({ department, positionTitle });

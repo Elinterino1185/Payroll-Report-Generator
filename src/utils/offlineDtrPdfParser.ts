@@ -190,7 +190,7 @@ function groupSpansIntoLines(spans: TextSpan[]): string[] {
 function sanitizeDetectedName(raw: string): string {
   const cleaned = raw
     .replace(/\b(?:ID|EMP(?:LOYEE)?\s*(?:NO\.?|ID|#)|DEPT\.?|POSITION|OFFICE|STATION)\s*[:#\-].*$/i, '')
-    .replace(/\((?:print\s*name|name|signature|in\s*charge)\)/gi, '')
+    .replace(/\((?:print\s*name|name|signature|in\s*charge|\s*\d{1,8}\s*)\)/gi, '')
     .replace(/[_]{2,}/g, ' ')
     .replace(/^[\s:,\-–—.]+|[\s:,\-–—.]+$/g, '')
     .replace(/\s+/g, ' ')
@@ -416,6 +416,16 @@ export async function parseDtrPdfLocallyOffline(
   const records: ParsedDtrRecordFromApi[] = [];
   const recordIndexByKey = new Map<string, number>();
 
+  const fileMonthMatch = file.name.match(MONTH_YEAR_RE);
+  const fileMonthNum = fileMonthMatch
+    ? MONTH_LOOKUP.get(fileMonthMatch[1].slice(0, 3).toLowerCase())
+    : undefined;
+  const fileYearNum = fileMonthMatch ? Number(fileMonthMatch[2]) : undefined;
+  const effectiveDefaultMonth =
+    fileMonthNum && fileMonthNum >= 1 && fileMonthNum <= 12 ? fileMonthNum : defaultMonth;
+  const effectiveDefaultYear =
+    fileYearNum && fileYearNum >= 2000 && fileYearNum <= 2100 ? fileYearNum : defaultYear;
+
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p);
     const viewport = page.getViewport({ scale: 1 });
@@ -459,7 +469,7 @@ export async function parseDtrPdfLocallyOffline(
     }
 
     const lines = groupSpansIntoLines(spansToParse);
-    const rec = extractRecordFromLines(lines, defaultMonth, defaultYear);
+    const rec = extractRecordFromLines(lines, effectiveDefaultMonth, effectiveDefaultYear);
     if (!rec) continue;
 
     const normName = normalizeRecordNameKey(rec.employeeName);

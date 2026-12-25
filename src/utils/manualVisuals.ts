@@ -37,12 +37,12 @@ export const MANUAL_VISUAL_SPECS: Record<string, ManualVisualSpec> = {
   'import-dtr': {
     sectionId: 'import-dtr',
     figureNumber: 'Figure 3',
-    caption: 'Import PDF DTRs screen — drop multiple Form 48 or biometric PDFs, fix any Unmatched name, and apply.',
+    caption: 'Import PDF DTRs screen — auto-selects Month & Year, loads matched roster employees, and skips non-roster files.',
     callouts: [
-      { num: 1, label: 'Check Month & Year First', desc: 'Make sure the selected Month and Year match the DTR PDFs you are uploading.' },
+      { num: 1, label: 'Auto-Selected Month & Year', desc: 'Reads Month & Year from each DTR header (or filename like November 2026) and switches view automatically.' },
       { num: 2, label: 'Drag & Drop DTR Files', desc: 'Digital PDFs work offline. Turn on Online Mode if uploading camera photos or paper scans.' },
-      { num: 3, label: 'Fix Any Unmatched File', desc: 'If a name shows amber "Unmatched", choose the right person from the dropdown menu.' },
-      { num: 4, label: 'Apply Imported DTRs', desc: 'Saves the previewed daily punches into each employee’s worksheet for that month.' },
+      { num: 3, label: 'Loaded Roster Match', desc: 'Handles device IDs like (3)/(67), MA. vs MARIA, and saves matches straight to their worksheet.' },
+      { num: 4, label: 'Non-Roster Auto-Skipped', desc: 'Files for people not in your DataSet roster are listed under Disregarded and never loaded.' },
     ],
   },
   worksheets: {
@@ -516,49 +516,48 @@ function drawImportDtr(ctx: CanvasRenderingContext2D, W: number, H: number) {
   const cx = 256;
   // Month banner
   fillRound(ctx, cx, 120, 824, 52, 9, PALETTE.white, PALETTE.border, 1.5);
-  drawText(ctx, 'Importing into Month:', cx + 20, 146, 13.5, PALETTE.ink, '600');
-  fillRound(ctx, cx + 205, 130, 165, 32, 6, PALETTE.tealSoft, PALETTE.tealBorder, 1.5);
-  drawText(ctx, 'December 2026', cx + 287, 146, 13, PALETTE.tealDark, 'bold', 'center');
-  drawText(ctx, 'Tip: Digital PDFs work offline. Turn on Online Mode for photos/scans.', cx + 400, 146, 11.5, PALETTE.inkMuted);
+  drawText(ctx, 'Detected Period:', cx + 20, 146, 13.5, PALETTE.ink, '600');
+  fillRound(ctx, cx + 165, 130, 195, 32, 6, PALETTE.tealSoft, PALETTE.tealBorder, 1.5);
+  drawText(ctx, 'Auto: November 2026', cx + 262, 146, 13, PALETTE.tealDark, 'bold', 'center');
+  drawText(ctx, 'Digital PDFs work offline. Switch Online for photos/scans.', cx + 382, 146, 11.5, PALETTE.inkMuted);
 
   // Dropzone
   fillRound(ctx, cx, 186, 824, 108, 10, PALETTE.tealSoft, PALETTE.tealBorder, 2);
   drawText(ctx, 'Drop Form 48 / Biometric PDF Files Here', cx + 412, 224, 17, PALETTE.tealDark, 'bold', 'center');
-  drawText(ctx, 'Upload one file or a whole batch at once  |  Side-by-side 2-copy PDFs auto-read the left copy', cx + 412, 256, 12.5, PALETTE.inkSec, 'normal', 'center');
+  drawText(ctx, 'Only employees in your DataSet roster are loaded  |  2-copy PDFs auto-read the left copy', cx + 412, 256, 12.5, PALETTE.inkSec, 'normal', 'center');
 
   // Matched preview list
   fillRound(ctx, cx, 310, 824, 152, 10, PALETTE.white, PALETTE.border, 1.5);
-  drawText(ctx, 'Uploaded Files Preview (Match Check)', cx + 18, 334, 13.5, PALETTE.ink, 'bold');
+  drawText(ctx, 'Import Results (Roster-Only Check)', cx + 18, 334, 13.5, PALETTE.ink, 'bold');
 
   // Row 1 matched
   fillRound(ctx, cx + 18, 354, 788, 42, 7, '#f0fdf4', '#bbf7d0', 1.2);
-  drawText(ctx, 'dela_cruz_dec2026.pdf', cx + 34, 375, 12.5, PALETTE.ink, '600', 'left', MONO);
-  drawText(ctx, 'MATCHED', cx + 340, 375, 11.5, '#15803d', 'bold');
-  drawText(ctx, 'DELA CRUZ, JUAN M.', cx + 455, 375, 12.5, PALETTE.ink, '600');
+  drawText(ctx, 'dela_cruz_nov2026.pdf', cx + 34, 375, 12.5, PALETTE.ink, '600', 'left', MONO);
+  drawText(ctx, 'LOADED', cx + 320, 375, 11.5, '#15803d', 'bold');
+  drawText(ctx, 'DELA CRUZ, JUAN M.  (saved to worksheet)', cx + 425, 375, 12.5, PALETTE.ink, '600');
 
-  // Row 2 unmatched
+  // Row 2 non-roster skipped
   fillRound(ctx, cx + 18, 406, 788, 42, 7, PALETTE.amberBg, PALETTE.amberBorder, 1.5);
-  drawText(ctx, 'm_santos_scan.pdf', cx + 34, 427, 12.5, PALETTE.ink, '600', 'left', MONO);
-  drawText(ctx, 'UNMATCHED', cx + 340, 427, 11.5, PALETTE.amberInk, 'bold');
-  fillRound(ctx, cx + 450, 413, 336, 28, 6, PALETTE.white, PALETTE.amberBorder, 1.5);
-  drawText(ctx, 'Select employee name manually...   v', cx + 464, 427, 12, PALETTE.ink);
+  drawText(ctx, 'visitor_nov2026.pdf', cx + 34, 427, 12.5, PALETTE.ink, '600', 'left', MONO);
+  drawText(ctx, 'SKIPPED', cx + 320, 427, 11.5, PALETTE.amberInk, 'bold');
+  drawText(ctx, 'Not in DataSet roster — listed under Disregarded', cx + 425, 427, 12.5, PALETTE.amberInk, '600');
 
-  // Apply button
-  fillRound(ctx, cx + 566, 476, 258, 42, 8, PALETTE.teal);
-  drawText(ctx, 'Apply Imported DTRs', cx + 695, 497, 14, '#ffffff', 'bold', 'center');
+  // Disregarded summary note
+  fillRound(ctx, cx + 480, 476, 344, 40, 8, PALETTE.bg, PALETTE.border, 1.5);
+  drawText(ctx, 'Disregarded Files (Non-Roster)', cx + 652, 496, 13, PALETTE.inkSec, 'bold', 'center');
 
   // Highlights & pins
-  drawHighlightBox(ctx, cx + 200, 126, 175, 40, 8);
-  drawPin(ctx, cx + 190, 122, 1);
+  drawHighlightBox(ctx, cx + 160, 126, 205, 40, 8);
+  drawPin(ctx, cx + 152, 122, 1);
 
   drawHighlightBox(ctx, cx - 2, 184, 828, 112, 10);
   drawPin(ctx, cx + 810, 190, 2);
 
-  drawHighlightBox(ctx, cx + 446, 409, 344, 36, 7);
-  drawPin(ctx, cx + 802, 426, 3);
+  drawHighlightBox(ctx, cx + 14, 350, 796, 50, 7);
+  drawPin(ctx, cx + 802, 375, 3);
 
-  drawHighlightBox(ctx, cx + 562, 472, 266, 50, 9);
-  drawPin(ctx, cx + 556, 497, 4);
+  drawHighlightBox(ctx, cx + 14, 402, 796, 50, 7);
+  drawPin(ctx, cx + 802, 427, 4);
 }
 
 function drawWorksheets(ctx: CanvasRenderingContext2D, W: number, H: number) {
@@ -1005,7 +1004,7 @@ function drawTroubleshooting(ctx: CanvasRenderingContext2D, W: number, H: number
   // Fields
   drawText(ctx, 'School Name:', rx + 28, ry + 104, 13, PALETTE.ink, '600');
   fillRound(ctx, rx + 28, ry + 118, rw - 56, 36, 4, PALETTE.white, '#767676', 1.5);
-  drawText(ctx, 'Tinawagan National High School', rx + 40, ry + 136, 13, PALETTE.inkSec);
+  drawText(ctx, 'Your School Name', rx + 40, ry + 136, 13, PALETTE.inkSec);
 
   drawText(ctx, 'School ID (e.g., 301982):', rx + 28, ry + 174, 13, PALETTE.ink, '600');
   fillRound(ctx, rx + 28, ry + 188, rw - 56, 36, 4, PALETTE.white, '#767676', 1.5);

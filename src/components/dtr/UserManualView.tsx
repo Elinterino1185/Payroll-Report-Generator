@@ -88,17 +88,17 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Step 1 — Create your sign-in account',
             detail:
-              'Type a username you will remember and a password with at least 8 letters or numbers. Pick 2 security questions and write down your answers just in case you forget your password later.',
+              'On first launch, create your administrator username, password (at least 8 characters), and 2 security questions. Once registered, sign-up closes and future launches show the normal Sign In screen.',
           },
           {
             lead: 'Step 2 — Add your school details',
             detail:
-              'Once signed in, click School Settings in the left menu. Type your School Name, Station Code, Region & Division, and upload your school logo. Leave the fields blank only if you are still testing.',
+              'All text fields in School Settings start completely blank after installation (only standard DepEd rules like ₱2,000 PERA/ACA and 22 working days/month are pre-set). Open School Settings in the left menu to enter your School Name, Station Code, Region & Division, signatories, and school logo.',
           },
           {
             lead: 'Step 3 — If you ever forget your password',
             detail:
-              'On the sign-in screen, click Forgot password? and answer your 2 security questions to make a new password—no internet needed.',
+              'On the sign-in screen, click Forgot password?, enter your username, and answer your 2 security questions (not case-sensitive) to set a new password right away—no internet needed. Other active sessions sign out automatically while all your school data stays untouched.',
           },
         ],
       },
@@ -184,14 +184,19 @@ const MANUAL_SECTIONS: ManualSection[] = [
         heading: 'Work Schedules & Leave Options Made Simple',
         points: [
           {
+            lead: 'Individual Teacher Schedules (Read from DataSet)',
+            detail:
+              'Each employee’s own Monday–Friday AM IN / AM OUT / PM IN / PM OUT hours are read directly from your DataSet Excel file and checked separately per weekday. Blank weekdays are treated as unscheduled days.',
+          },
+          {
             lead: 'Regular (Fixed) Schedule',
             detail:
-              'Use this for staff who have exact start and end times (for example, 7:00 AM to 4:15 PM). Arriving after their start time counts as late.',
+              'Any row with explicit work times (for example, 7:00 AM to 4:15 PM) is automatically treated as fixed hours unless marked FLEX or Flextime.',
           },
           {
             lead: 'Flextime Schedule (7:00–9:00 AM arrival)',
             detail:
-              'If a staff member is on Flextime, arriving anytime from 7:00 AM to 9:00 AM is NOT late. Their required time-out simply shifts to 9 hours after they arrived (for example, in at 8:15 AM means out at 5:15 PM).',
+              'If a staff member is marked FLEX or Flextime, arriving anytime from 7:00 AM to 9:00 AM is NOT late. Their required time-out simply shifts to 9 hours after they arrived (for example, in at 8:15 AM means out at 5:15 PM).',
           },
           {
             lead: 'Teaching vs. Non-Teaching & Personal Info',
@@ -233,19 +238,19 @@ const MANUAL_SECTIONS: ManualSection[] = [
         heading: 'Uploading Digital DTR PDFs (Works Without Internet)',
         points: [
           {
-            lead: 'Step 1 — Pick the right month first',
+            lead: 'Step 1 — Drop all your DTR PDFs at once',
             detail:
-              'Make sure the Month and Year at the top of the screen match the DTRs you are about to load.',
+              'Open Dashboard (Step 02) or Import PDF DTRs and drag one or many Form 48 / biometric PDF files into the box. If a page has 2 DTR copies side by side, the app automatically reads the left copy cleanly.',
           },
           {
-            lead: 'Step 2 — Drop all your PDFs at once',
+            lead: 'Step 2 — Month & Year are selected automatically',
             detail:
-              'Open Import PDF DTRs and drag one or many Form 48 / biometric PDF files into the box. If a page has 2 DTR copies side by side, the app automatically reads the left copy cleanly.',
+              'The app reads the printed Month and Year from the DTR header (or from the filename such as November 2026 if the header is missing) and switches your view automatically to the uploaded month.',
           },
           {
-            lead: 'Step 3 — Check who matched and click Apply',
+            lead: 'Step 3 — Only roster employees are loaded',
             detail:
-              'The app matches each PDF to the right person on your staff list. If a file says Unmatched (for example, because of a nickname or different spelling), just pick the person’s name from the dropdown box, then click Apply Imported DTRs.',
+              'Trailing biometric IDs like (3) or (67), MA. vs MARIA, and spaced compound names are matched automatically. Files for people who are not in your DataSet roster are automatically skipped and listed under Disregarded.',
           },
         ],
       },
@@ -650,9 +655,14 @@ const MANUAL_SECTIONS: ManualSection[] = [
               'Normal digital PDFs work offline. If your DTR is a camera photo or paper scan, switch to Online Mode at the bottom-left and try uploading it again.',
           },
           {
-            lead: 'A DTR PDF says "Unmatched"',
+            lead: 'Temporary connection error during a large upload',
             detail:
-              'Check if the employee’s last name in DataSet is spelled the same way as on the PDF. If not, just pick their name manually from the dropdown next to the file before clicking Apply.',
+              'If a scanned DTR file shows a temporary connection error during a large batch, simply re-upload the skipped file.',
+          },
+          {
+            lead: 'A DTR PDF was skipped as "not in roster"',
+            detail:
+              'Only employees listed in your DataSet roster are loaded. If that person belongs on your roster, check their name spelling or add them in DataSet, then upload their DTR again.',
           },
           {
             lead: 'Windows shows "Windows protected your PC" during install',

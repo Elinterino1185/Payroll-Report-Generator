@@ -488,6 +488,7 @@ const FILENAME_NOISE_WORDS = new Set([
 
 function normalizePersonText(raw: string): string {
   const cleaned = raw
+    .replace(/\(\s*\d{1,8}\s*\)/g, ' ')
     .toUpperCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -528,9 +529,18 @@ function levenshteinDistance(a: string, b: string): number {
 
 function isTokenSimilar(a: string, b: string): boolean {
   if (a === b) return true;
+  if ((a === 'MA' && b === 'MARIA') || (a === 'MARIA' && b === 'MA')) return true;
   if (Math.min(a.length, b.length) < 5) return false;
   if (Math.abs(a.length - b.length) > 1) return false;
   return levenshteinDistance(a, b) <= 1;
+}
+
+function expandJoinedTokenSet(tokens: string[]): Set<string> {
+  const out = new Set<string>(tokens);
+  for (let i = 0; i < tokens.length - 1; i += 1) {
+    out.add(tokens[i] + tokens[i + 1]);
+  }
+  return out;
 }
 
 export function cleanFileNameForMatch(fileName: string): string {
@@ -633,6 +643,7 @@ function scoreNameMatch(
   const targetAlphaTokens = targetTokensRaw.filter((t) => t.length >= 2 && !/^\d+$/.test(t));
   const targetSingleInitials = new Set(targetTokensRaw.filter((t) => t.length === 1 && /[A-Z]/.test(t)));
   const targetTokenSet = new Set(targetAlphaTokens);
+  const targetJoinedSet = expandJoinedTokenSet(targetAlphaTokens);
 
   if (targetAlphaTokens.length === 0) {
     return { employeeId: null, confidence: 'unmatched' };
@@ -671,17 +682,28 @@ function scoreNameMatch(
       targetTokenSet.size === empAllCoreSet.size &&
       [...empAllCoreSet].every((t) => targetTokenSet.has(t));
 
-    // Whole-word surname matching (exact or 1-char OCR typo tolerant; NO substring traps)
+    const empJoinedSet = expandJoinedTokenSet(parsed.allAlphaTokens);
+
+    // Whole-word surname matching (exact, joined compound, MA/MARIA, or 1-char OCR typo tolerant)
     let surnameScore = 0;
     let surnameHits = 0;
+    const joinedSurname = parsed.surnameTokens.join('');
     for (const sTok of parsed.surnameTokens) {
-      if (targetTokenSet.has(sTok)) {
+      if (targetTokenSet.has(sTok) || targetJoinedSet.has(sTok)) {
         surnameHits += 1;
         surnameScore += 5;
       } else if (targetAlphaTokens.some((tt) => isTokenSimilar(sTok, tt))) {
         surnameHits += 1;
         surnameScore += 4;
       }
+    }
+    if (
+      surnameHits < parsed.surnameTokens.length &&
+      parsed.surnameTokens.length > 1 &&
+      targetJoinedSet.has(joinedSurname)
+    ) {
+      surnameHits = parsed.surnameTokens.length;
+      surnameScore = parsed.surnameTokens.length * 5;
     }
 
     const fullSurnameMatched =
@@ -691,12 +713,13 @@ function scoreNameMatch(
       surnameScore = Math.max(0, surnameScore - 3);
     }
 
-    // Given-name token matching
+    // Given-name token matching (handles exact, MA<->MARIA, joined spaces, and 1-char typo)
     let givenScore = 0;
     let givenHits = 0;
     const matchedTargetTokens = new Set<string>(
       targetAlphaTokens.filter((tt) =>
-        parsed.surnameTokens.some((sTok) => sTok === tt || isTokenSimilar(sTok, tt))
+        parsed.surnameTokens.some((sTok) => sTok === tt || isTokenSimilar(sTok, tt)) ||
+        (parsed.surnameTokens.length > 1 && tt === joinedSurname)
       )
     );
 
@@ -708,6 +731,17 @@ function scoreNameMatch(
         matchedTargetTokens.add(exactTok);
         continue;
       }
+      if (targetJoinedSet.has(gTok)) {
+        givenHits += 1;
+        givenScore += 3;
+        for (let i = 0; i < targetAlphaTokens.length - 1; i += 1) {
+          if (targetAlphaTokens[i] + targetAlphaTokens[i + 1] === gTok) {
+            matchedTargetTokens.add(targetAlphaTokens[i]);
+            matchedTargetTokens.add(targetAlphaTokens[i + 1]);
+          }
+        }
+        continue;
+      }
       const fuzzyTok = targetAlphaTokens.find(
         (tt) => !matchedTargetTokens.has(tt) && isTokenSimilar(gTok, tt)
       );
@@ -715,6 +749,22 @@ function scoreNameMatch(
         givenHits += 1;
         givenScore += 2;
         matchedTargetTokens.add(fuzzyTok);
+      }
+    }
+
+    // Also count if two adjacent emp given tokens match one joined target token (e.g. GERRY LYEE vs GERRYLYEE)
+    if (givenHits < parsed.givenTokens.length) {
+      for (const tt of targetAlphaTokens) {
+        if (matchedTargetTokens.has(tt) || !empJoinedSet.has(tt)) continue;
+        if (parsed.givenTokens.length >= 2) {
+          for (let i = 0; i < parsed.givenTokens.length - 1; i += 1) {
+            if (parsed.givenTokens[i] + parsed.givenTokens[i + 1] === tt) {
+              givenHits += 1;
+              givenScore += 3;
+              matchedTargetTokens.add(tt);
+            }
+          }
+        }
       }
     }
 

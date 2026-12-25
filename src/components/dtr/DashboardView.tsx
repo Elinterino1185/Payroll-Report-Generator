@@ -256,6 +256,7 @@ export function DashboardView({
     setUploadModalSummary(null);
 
     let appliedCount = 0;
+    const periodCounts = new Map<string, { m: number; y: number; count: number }>();
     const skipped: { fileName: string; reason: string }[] = duplicateFiles.map((f) => ({
       fileName: f.name,
       reason: 'Duplicate file skipped',
@@ -313,7 +314,9 @@ export function DashboardView({
               });
               continue;
             }
-            const key = `${match.employeeId}:${rec.month || month}:${rec.year || year}`;
+            const recMonth = rec.month >= 1 && rec.month <= 12 ? rec.month : month;
+            const recYear = rec.year >= 2000 && rec.year <= 2100 ? rec.year : year;
+            const key = `${match.employeeId}:${recMonth}:${recYear}`;
             if (seenKeys.has(key)) {
               skipped.push({
                 fileName: result.fileName,
@@ -322,6 +325,10 @@ export function DashboardView({
               continue;
             }
             seenKeys.add(key);
+            const pKey = `${recYear}-${recMonth}`;
+            const prevP = periodCounts.get(pKey);
+            if (prevP) prevP.count += 1;
+            else periodCounts.set(pKey, { m: recMonth, y: recYear, count: 1 });
             itemsForFile.push({
               employeeId: match.employeeId,
               fileName: result.fileName,
@@ -338,22 +345,44 @@ export function DashboardView({
         },
       });
 
+      // Resolve dominant imported period so bulk uploads (e.g. November PDFs while viewing December)
+      // switch the Dashboard immediately instead of leaving DTRs Recorded at 0 / N.
+      let dominantMonth = month;
+      let dominantYear = year;
+      let bestCount = -1;
+      for (const entry of periodCounts.values()) {
+        if (entry.count > bestCount) {
+          bestCount = entry.count;
+          dominantMonth = entry.m;
+          dominantYear = entry.y;
+        }
+      }
+      const periodChanged =
+        appliedCount > 0 && (dominantMonth !== month || dominantYear !== year);
+      if (periodChanged) {
+        onChangeMonthYear(dominantMonth, dominantYear);
+      }
+      const targetPeriodLabel = `${MONTH_NAMES[dominantMonth - 1]} ${dominantYear}`;
+
       if (appliedCount > 0 && skipped.length === 0) {
-        const msg = `Loaded ${appliedCount} DTR${appliedCount === 1 ? '' : 's'} into matched employee worksheets.`;
+        const msg = `Loaded ${appliedCount} DTR${appliedCount === 1 ? '' : 's'} into ${targetPeriodLabel}.`;
         setDtrStatus({ type: 'success', text: msg, skipped: [] });
         setUploadModalSummary({
           type: 'success',
           headline: msg,
-          detail: 'All matched files were saved into their employee worksheets.',
+          detail: periodChanged
+            ? `Switched view to ${targetPeriodLabel} so all loaded DTRs are shown immediately.`
+            : 'All matched files were saved into their employee worksheets.',
         });
       } else if (appliedCount > 0) {
-        const msg = `Loaded ${appliedCount} DTR${appliedCount === 1 ? '' : 's'}; ${skipped.length} file${skipped.length === 1 ? '' : 's'} skipped.`;
+        const msg = `Loaded ${appliedCount} DTR${appliedCount === 1 ? '' : 's'} into ${targetPeriodLabel}; ${skipped.length} file${skipped.length === 1 ? '' : 's'} skipped.`;
         setDtrStatus({ type: 'warning', text: msg, skipped });
         setUploadModalSummary({
           type: 'warning',
           headline: msg,
-          detail:
-            'Matched DTRs were saved. For unmatched files, open Import PDF DTRs to assign them manually from the dropdown.',
+          detail: periodChanged
+            ? `Switched view to ${targetPeriodLabel}. Only DTRs matching employees in your DataSet roster were loaded.`
+            : 'Only DTRs matching employees in your DataSet roster were loaded.',
           skipped,
         });
       } else {
@@ -365,7 +394,7 @@ export function DashboardView({
           type: 'error',
           headline: msg,
           detail:
-            'Open Import PDF DTRs to manually assign unmatched files using the employee dropdown, or verify your DataSet roster.',
+            'Only DTRs matching employees in your DataSet roster can be loaded. Please verify your DataSet roster or re-upload readable files.',
           skipped,
         });
       }
