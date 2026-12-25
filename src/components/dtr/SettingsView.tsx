@@ -1,11 +1,14 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Building2,
+  CalendarDays,
   CheckCircle2,
   Database,
   Download,
   Eye,
   EyeOff,
+  FileSignature,
   HelpCircle,
   ImagePlus,
   Laptop,
@@ -14,6 +17,8 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   Upload,
   Wifi,
@@ -30,6 +35,16 @@ import {
 import { isSafeRasterLogoDataUrl, processSchoolLogoFile } from '../../utils/logoImage';
 import { APP_VERSION, ConnectionMode } from '../../hooks/useStandaloneApp';
 import { formatDbSize, SqliteDbStats } from '../../utils/sqliteClient';
+
+type SettingsTab = 'profile' | 'rules' | 'signatories' | 'security' | 'advanced';
+
+const SETTINGS_TABS: { id: SettingsTab; label: string; icon: typeof Building2 }[] = [
+  { id: 'profile', label: 'School Profile', icon: Building2 },
+  { id: 'rules', label: 'Rules & Holidays', icon: CalendarDays },
+  { id: 'signatories', label: 'Signatories', icon: FileSignature },
+  { id: 'security', label: 'Security', icon: ShieldCheck },
+  { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal },
+];
 
 interface SettingsViewProps {
   settings: SchoolSettings;
@@ -78,6 +93,7 @@ export function SettingsView({
   onUpdateSettings,
   onSecurityQuestionsSaved,
 }: SettingsViewProps) {
+  const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [logoBusy, setLogoBusy] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
@@ -105,11 +121,31 @@ export function SettingsView({
   const [confirmResetDefaults, setConfirmResetDefaults] = useState(false);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateReadyVersion, setUpdateReadyVersion] = useState<string | null>(null);
   const [updateNotice, setUpdateNotice] = useState<{
     type: 'ok' | 'warn' | 'err';
     text: string;
   } | null>(null);
   const [installBusy, setInstallBusy] = useState(false);
+
+  useEffect(() => {
+    const unsubscribe = window.desktopApp?.onUpdateStatus?.((payload) => {
+      if (payload.status === 'downloaded') {
+        setUpdateBusy(false);
+        setUpdateReadyVersion(payload.version || 'latest');
+        setUpdateNotice({ type: 'ok', text: payload.message });
+      } else if (payload.status === 'error') {
+        setUpdateBusy(false);
+        setUpdateNotice({ type: 'err', text: payload.message });
+      } else if (payload.status === 'not-available') {
+        setUpdateBusy(false);
+        setUpdateNotice({ type: 'ok', text: payload.message });
+      } else {
+        setUpdateNotice({ type: 'warn', text: payload.message });
+      }
+    });
+    return () => unsubscribe?.();
+  }, []);
 
   const dbInputRef = useRef<HTMLInputElement>(null);
   const [dbDownloading, setDbDownloading] = useState(false);
@@ -189,8 +225,11 @@ export function SettingsView({
     try {
       if (window.desktopApp?.checkForUpdates) {
         const res = await window.desktopApp.checkForUpdates();
+        if (res.downloaded) {
+          setUpdateReadyVersion(res.version || 'latest');
+        }
         setUpdateNotice({
-          type: res.available ? 'warn' : 'ok',
+          type: res.error ? 'err' : res.downloaded ? 'ok' : res.available ? 'warn' : 'ok',
           text: res.message,
         });
         return;
@@ -452,6 +491,37 @@ export function SettingsView({
         </div>
       )}
 
+      {/* Settings Section Tabs */}
+      <div
+        role="tablist"
+        aria-label="School Settings sections"
+        className="flex flex-wrap items-center gap-1 border-b border-[var(--app-border)]"
+      >
+        {SETTINGS_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.id)}
+              className={`-mb-px inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                active
+                  ? 'border-teal-700 text-teal-800 dark:border-[#7fd4b8] dark:text-[#7fd4b8]'
+                  : 'border-transparent text-[var(--app-ink-muted)] hover:border-[var(--app-border)] hover:text-[var(--app-ink)]'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === 'advanced' && (
+        <div className="space-y-6">
       {/* Desktop App, Offline Mode & Updates */}
       <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
@@ -593,18 +663,29 @@ export function SettingsView({
             }`}
           >
             <span>{updateNotice.text}</span>
-            {!effectiveOnline && onChangeConnectionMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  onChangeConnectionMode('online');
-                  setUpdateNotice(null);
-                }}
-                className="rounded-md bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800 whitespace-nowrap"
-              >
-                Switch to Online Mode
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {updateReadyVersion && window.desktopApp?.quitAndInstallUpdate && (
+                <button
+                  type="button"
+                  onClick={() => window.desktopApp?.quitAndInstallUpdate?.()}
+                  className="rounded-md bg-teal-700 px-3 py-1 text-[11px] font-semibold text-white hover:bg-teal-800 whitespace-nowrap dark:bg-teal-600 dark:hover:bg-teal-500"
+                >
+                  Restart &amp; Install v{updateReadyVersion}
+                </button>
+              )}
+              {!effectiveOnline && onChangeConnectionMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeConnectionMode('online');
+                    setUpdateNotice(null);
+                  }}
+                  className="rounded-md bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800 whitespace-nowrap"
+                >
+                  Switch to Online Mode
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -735,7 +816,11 @@ export function SettingsView({
           </div>
         )}
       </div>
+        </div>
+      )}
 
+      {activeTab === 'profile' && (
+        <div className="space-y-6">
       {/* School Logo & Branding */}
       <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -864,7 +949,11 @@ export function SettingsView({
           </div>
         </div>
       </div>
+        </div>
+      )}
 
+      {activeTab === 'rules' && (
+        <div className="space-y-6">
       {/* Computation Rules */}
       <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
         <h2 className="mb-4 text-base font-semibold text-[var(--app-ink)]">
@@ -1037,7 +1126,11 @@ export function SettingsView({
           )}
         </div>
       </div>
+        </div>
+      )}
 
+      {activeTab === 'signatories' && (
+        <div className="space-y-6">
       {/* Signatories */}
       <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
         <h2 className="mb-4 text-base font-semibold text-[var(--app-ink)]">Form 7 &amp; MPWRS Signatories</h2>
@@ -1181,7 +1274,11 @@ export function SettingsView({
           </div>
         </div>
       </div>
+        </div>
+      )}
 
+      {activeTab === 'security' && (
+        <div className="space-y-6">
       {/* Administrator Password */}
       <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
         <div className="flex items-start gap-3">
@@ -1455,6 +1552,8 @@ export function SettingsView({
           </form>
         )}
       </div>
+        </div>
+      )}
     </div>
   );
 }

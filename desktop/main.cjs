@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const { spawn } = require('child_process');
+const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const path = require('path');
@@ -116,12 +117,90 @@ function createWindow(port) {
   mainWindow.loadURL(`http://127.0.0.1:${port}`);
 }
 
+let updateDownloadedVersion = null;
+
+function sendUpdateStatus(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('app:update-status', payload);
+  }
+}
+
+if (autoUpdater) {
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('checking-for-update', () => {
+    sendUpdateStatus({
+      status: 'checking',
+      message: `Checking GitHub Releases for updates (current: v${APP_VERSION})...`,
+    });
+  });
+
+  autoUpdater.on('update-available', (info) => {
+    const nextVersion = info?.version || 'latest';
+    sendUpdateStatus({
+      status: 'available',
+      version: nextVersion,
+      message: `Update v${nextVersion} found. Downloading in the background...`,
+    });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    const pct = Math.max(0, Math.min(100, Math.round(progress?.percent || 0)));
+    sendUpdateStatus({
+      status: 'downloading',
+      percent: pct,
+      message: `Downloading update (${pct}%)...`,
+    });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    const nextVersion = info?.version || 'latest';
+    updateDownloadedVersion = nextVersion;
+    sendUpdateStatus({
+      status: 'downloaded',
+      version: nextVersion,
+      downloaded: true,
+      message: `Update v${nextVersion} is ready to install. Click Restart & Install Update to apply it now.`,
+    });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    sendUpdateStatus({
+      status: 'not-available',
+      version: APP_VERSION,
+      message: `You are on the latest desktop version (v${APP_VERSION}).`,
+    });
+  });
+
+  autoUpdater.on('error', (err) => {
+    const raw = err instanceof Error ? err.message : String(err || 'Update check failed.');
+    const friendly = /404|releases feed|Cannot find latest\.yml/i.test(raw)
+      ? 'No public update release found on GitHub yet. Make sure the GitHub repository is Public and a newer release has finished building.'
+      : raw;
+    sendUpdateStatus({
+      status: 'error',
+      message: friendly,
+    });
+  });
+}
+
 ipcMain.handle('app:check-for-updates', async () => {
-  if (!autoUpdater || !app.isPackaged) {
+  if (updateDownloadedVersion) {
+    return {
+      available: true,
+      downloaded: true,
+      version: updateDownloadedVersion,
+      message: `Update v${updateDownloadedVersion} is already downloaded and ready to install.`,
+    };
+  }
+  const updateConfigPath = path.join(process.resourcesPath || '', 'app-update.yml');
+  if (!autoUpdater || !app.isPackaged || !fs.existsSync(updateConfigPath)) {
     return {
       available: false,
+      error: true,
       version: APP_VERSION,
-      message: `Running standalone desktop v${APP_VERSION}. Publish releases via electron-updater feed to receive automatic desktop updates.`,
+      message: `Running standalone desktop v${APP_VERSION}. Automatic desktop updates are not configured in this build — install Setup v1.0.1+ once to enable direct in-app updates.`,
     };
   }
   try {
@@ -130,8 +209,11 @@ ipcMain.handle('app:check-for-updates', async () => {
     if (nextVersion && nextVersion !== APP_VERSION) {
       return {
         available: true,
+        downloaded: Boolean(updateDownloadedVersion),
         version: nextVersion,
-        message: `Update v${nextVersion} found and downloading in the background.`,
+        message: updateDownloadedVersion
+          ? `Update v${nextVersion} is downloaded and ready to install.`
+          : `Update v${nextVersion} found and downloading in the background...`,
       };
     }
     return {
@@ -140,10 +222,15 @@ ipcMain.handle('app:check-for-updates', async () => {
       message: `You are on the latest desktop version (v${APP_VERSION}).`,
     };
   } catch (err) {
+    const raw = err instanceof Error ? err.message : 'Unable to check for updates right now.';
+    const friendly = /404|releases feed|Cannot find latest\.yml/i.test(raw)
+      ? 'No public update release found on GitHub yet. Make sure the GitHub repository is Public and a newer release has finished building.'
+      : raw;
     return {
       available: false,
+      error: true,
       version: APP_VERSION,
-      message: err instanceof Error ? err.message : 'Unable to check for updates right now.',
+      message: friendly,
     };
   }
 });

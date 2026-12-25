@@ -1,3 +1,4 @@
+import dotenv from 'dotenv';
 import 'dotenv/config';
 import crypto from 'crypto';
 import express, { Request, Response } from 'express';
@@ -93,9 +94,10 @@ app.get('/api/health', (_req: Request, res: Response) => {
 
 app.get('/api/app/version', (_req: Request, res: Response) => {
   res.status(200).json({
-    version: '1.0.0',
+    version: '1.0.1',
     appName: 'Payroll Reports Generator',
-    releasedAt: '2026-12-24',
+    releasedAt: '2026-12-25',
+    cloudOcrAvailable: Boolean(process.env.GEMINI_API_KEY),
   });
 });
 
@@ -105,6 +107,10 @@ app.get('/api/app/version', (_req: Request, res: Response) => {
 const ADMIN_AUTH_DIR = process.env.APP_DATA_DIR
   ? path.resolve(process.env.APP_DATA_DIR)
   : path.resolve(__dirname, '.data');
+const dataEnvFile = path.join(ADMIN_AUTH_DIR, '.env');
+if (dataEnvFile.startsWith(ADMIN_AUTH_DIR + path.sep) && fs.existsSync(dataEnvFile)) {
+  dotenv.config({ path: dataEnvFile, override: false });
+}
 const ADMIN_AUTH_FILE = path.join(ADMIN_AUTH_DIR, 'admin-auth.json');
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -998,9 +1004,11 @@ app.post('/api/parse-dtr', requireAdminAuth, async (req: Request, res: Response)
   try {
     const ai = getGeminiClient();
     if (!ai) {
-      res.status(500).json({
-        error:
-          'Server Gemini API key is not configured. Check your Settings > Secrets panel.',
+      const isDesktop = Boolean(process.env.APP_DATA_DIR);
+      res.status(503).json({
+        error: isDesktop
+          ? 'Scanned/image DTR OCR needs a GEMINI_API_KEY on this PC. Text-based PDFs parse offline automatically. To scan photo or image-only PDFs, add GEMINI_API_KEY to your app data .env file and restart, or use the published web app.'
+          : 'Server Gemini API key is not configured. Check your Settings > Secrets panel.',
       });
       return;
     }
@@ -1362,7 +1370,15 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.mjs')) {
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
       const indexHtml = path.join(distDir, 'index.html');
       if (fs.existsSync(indexHtml)) {

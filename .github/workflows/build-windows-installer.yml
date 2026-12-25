@@ -10,6 +10,8 @@ on:
 jobs:
   build-windows-exe:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,6 +31,26 @@ jobs:
       - name: Build one-click Windows .exe installer
         working-directory: desktop
         run: npm run build:win
+
+      - name: Publish GitHub Release for In-App Auto-Updater
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $pkg = Get-Content -Raw desktop/package.json | ConvertFrom-Json
+          $tag = "v$($pkg.version)"
+          $files = @(
+            Get-ChildItem desktop/release/*.exe
+            Get-ChildItem desktop/release/*.blockmap
+            Get-ChildItem desktop/release/latest.yml
+          ) | ForEach-Object { $_.FullName }
+
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $files --title "Payroll Reports Generator $tag" --notes "Automated Windows desktop build ($tag)" --latest
+          } else {
+            gh release upload $tag $files --clobber
+          }
 
       - name: Upload Windows One-Click Installer (.exe)
         uses: actions/upload-artifact@v4

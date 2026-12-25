@@ -24,14 +24,18 @@ function parseTimeTokensFromRow(text: string): {
   times: string[];
   cleanedRemainder: string;
 } {
-  const timeRe = /\b(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|A\.M\.|P\.M\.)?)\b/gi;
+  const timeRe = /(^|[^\d:])(\d{1,2}:\d{2}(?::\d{2})?\s*(?:A\.?\s*M\.?|P\.?\s*M\.?)?)(?![\d:])/gi;
   const times: string[] = [];
   let match: RegExpExecArray | null;
   while ((match = timeRe.exec(text)) !== null) {
-    const norm = normalizeTimeString(match[1]);
+    const token = match[2].replace(/\s+/g, ' ').replace(/([AP])\.\s*M\.?/i, '$1M').trim();
+    const norm = normalizeTimeString(token);
     if (norm) times.push(norm);
   }
-  const cleanedRemainder = text.replace(timeRe, ' ').replace(/\s+/g, ' ').trim();
+  const cleanedRemainder = text
+    .replace(/\d{1,2}:\d{2}(?::\d{2})?\s*(?:A\.?\s*M\.?|P\.?\s*M\.?)?/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   return { times, cleanedRemainder };
 }
 
@@ -101,7 +105,7 @@ function groupSpansIntoLines(spans: TextSpan[]): string[] {
   if (spans.length === 0) return [];
   const sorted = [...spans].sort((a, b) => b.y - a.y || a.x - b.x);
   const lines: TextSpan[][] = [];
-  const Y_TOLERANCE = 3.5;
+  const Y_TOLERANCE = 4.5;
 
   for (const span of sorted) {
     const lastLine = lines[lines.length - 1];
@@ -175,8 +179,8 @@ function extractRecordFromLines(
       }
     }
 
-    // Parse Day Row (starts with 1..31)
-    const dayMatch = line.match(/^(\d{1,2})\b(.*)$/);
+    // Parse Day Row (starts with 1..31, optionally prefixed by | or followed by . / ))
+    const dayMatch = line.match(/^[\s|]*(\d{1,2})[.)]?(?:\s+|\|)(.*)$/);
     if (!dayMatch) continue;
     const day = Number(dayMatch[1]);
     if (!Number.isInteger(day) || day < 1 || day > 31 || seenDays.has(day)) continue;
@@ -256,11 +260,10 @@ export async function parseDtrPdfLocallyOffline(
     const leftLines = groupSpansIntoLines(leftSpans);
     const rightLines = groupSpansIntoLines(rightSpans);
 
-    const isTwoUp =
-      leftSpans.length >= 15 &&
-      rightSpans.length >= 15 &&
-      leftLines.some((l) => /\d{1,2}:\d{2}/.test(l)) &&
-      rightLines.some((l) => /\d{1,2}:\d{2}/.test(l));
+    const dayWithTimeRe = /^[\s|]*([1-9]|[12]\d|3[01])[.)]?(?:\s+|\|).*\d{1,2}:\d{2}/;
+    const leftDayRows = leftLines.filter((l) => dayWithTimeRe.test(l)).length;
+    const rightDayRows = rightLines.filter((l) => dayWithTimeRe.test(l)).length;
+    const isTwoUp = leftDayRows >= 3 && rightDayRows >= 3;
 
     const spansToParse = isTwoUp ? leftSpans : allSpans;
     const lines = groupSpansIntoLines(spansToParse);

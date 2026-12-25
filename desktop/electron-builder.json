@@ -18,6 +18,14 @@
       "to": "app-dist"
     }
   ],
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "Elinterino1185",
+      "repo": "Payroll-Report-Generator",
+      "releaseType": "release"
+    }
+  ],
   "win": {
     "target": [
       {
@@ -33,6 +41,7 @@
     "runAfterFinish": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "Payroll Reports Generator"
+    "shortcutName": "Payroll Reports Generator",
+    "artifactName": "Payroll-Reports-Generator-Setup-${version}.${ext}"
   }
 }

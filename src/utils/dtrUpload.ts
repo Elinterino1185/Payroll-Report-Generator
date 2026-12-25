@@ -176,6 +176,7 @@ export async function parseDtrFilesBatch(
 
       // 1. Offline-first path: try deterministic local PDF text extraction first (no internet needed)
       let hadSelectableText = false;
+      let localParseError: string | null = null;
       if (isPdf) {
         try {
           const localParsed = await parseDtrPdfLocallyOffline(
@@ -193,7 +194,8 @@ export async function parseDtrFilesBatch(
             options.onItemComplete?.(result, index);
             return result;
           }
-        } catch {
+        } catch (localErr) {
+          localParseError = localErr instanceof Error ? localErr.message : String(localErr);
           // Fall through to cloud scanner if online
         }
       }
@@ -207,6 +209,8 @@ export async function parseDtrFilesBatch(
           error: isPdf
             ? hadSelectableText
               ? 'Offline Mode is active and no readable Form 48 punch rows were detected locally. Switch to Online Mode to try cloud scanning.'
+              : localParseError
+              ? `Could not read PDF locally (${localParseError}).`
               : 'Offline Mode is active and this PDF appears to be a scanned image (no selectable text). Switch to Online Mode to scan image/photo DTRs.'
             : 'Offline Mode is active. Switch to Online Mode to scan photo/image DTRs; text-based PDFs work offline.',
         };
@@ -234,11 +238,17 @@ export async function parseDtrFilesBatch(
       }>(res, file.name);
 
       if (!res.ok) {
+        let errorText = payload.error || `Failed to parse ${file.name}`;
+        if (res.status === 503 && isPdf && !hadSelectableText && !localParseError) {
+          errorText = `Scanned/image PDF (no selectable text). ${errorText}`;
+        } else if (res.status === 503 && localParseError) {
+          errorText = `Local PDF reader failed (${localParseError}). ${errorText}`;
+        }
         result = {
           ok: false,
           fileName: file.name,
           records: [],
-          error: payload.error || `Failed to parse ${file.name}`,
+          error: errorText,
         };
       } else {
         result = {

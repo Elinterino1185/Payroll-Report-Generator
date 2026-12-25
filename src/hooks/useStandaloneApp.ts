@@ -3,11 +3,19 @@ import { useCallback, useEffect, useState } from 'react';
 export type ConnectionMode = 'offline' | 'online';
 
 const STORAGE_CONNECTION_MODE = 'payroll_reports_connection_mode_v1';
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.0.1';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+export interface DesktopUpdateStatusEvent {
+  status: 'checking' | 'available' | 'downloading' | 'downloaded' | 'not-available' | 'error';
+  version?: string;
+  percent?: number;
+  downloaded?: boolean;
+  message: string;
 }
 
 export interface DesktopBridge {
@@ -15,10 +23,13 @@ export interface DesktopBridge {
   version?: string;
   checkForUpdates?: () => Promise<{
     available: boolean;
+    downloaded?: boolean;
+    error?: boolean;
     version?: string;
     message: string;
   }>;
   quitAndInstallUpdate?: () => void;
+  onUpdateStatus?: (callback: (payload: DesktopUpdateStatusEvent) => void) => () => void;
 }
 
 declare global {
