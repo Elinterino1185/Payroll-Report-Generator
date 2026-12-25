@@ -905,10 +905,11 @@ export function SettingsView({
             <input
               type="text"
               value={settings.schoolName}
+              placeholder="Enter official school name"
               onChange={(e) =>
                 onUpdateSettings((p) => ({ ...p, schoolName: e.target.value }))
               }
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
           <div>
@@ -916,10 +917,11 @@ export function SettingsView({
             <input
               type="text"
               value={settings.stationCode}
+              placeholder="e.g., 646"
               onChange={(e) =>
                 onUpdateSettings((p) => ({ ...p, stationCode: e.target.value }))
               }
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 font-mono text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 font-mono text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
           <div className="sm:col-span-2">
@@ -927,10 +929,11 @@ export function SettingsView({
             <input
               type="text"
               value={settings.regionDivision}
+              placeholder="e.g., REGION V - Division of ..."
               onChange={(e) =>
                 onUpdateSettings((p) => ({ ...p, regionDivision: e.target.value }))
               }
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
           <div>
@@ -1140,14 +1143,16 @@ export function SettingsView({
             <input
               type="text"
               value={settings.preparedByName}
+              placeholder="Full name"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, preparedByName: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
             <input
               type="text"
               value={settings.preparedByTitle}
+              placeholder="Position / Title"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, preparedByTitle: e.target.value }))}
-              className="mt-2 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs text-[var(--app-ink-secondary)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-2 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs text-[var(--app-ink-secondary)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
           <div>
@@ -1155,14 +1160,16 @@ export function SettingsView({
             <input
               type="text"
               value={settings.certifiedByName}
+              placeholder="Full name"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, certifiedByName: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
             <input
               type="text"
               value={settings.certifiedByTitle}
+              placeholder="e.g., Principal II"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, certifiedByTitle: e.target.value }))}
-              className="mt-2 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs text-[var(--app-ink-secondary)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-2 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs text-[var(--app-ink-secondary)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
           <div>
@@ -1170,14 +1177,14 @@ export function SettingsView({
             <input
               type="text"
               value={settings.hrmoName || ''}
-              placeholder="e.g., MARIA DIVINA H. CALLEJA"
+              placeholder="HRMO full name"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, hrmoName: e.target.value }))}
               className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
             <input
               type="text"
               value={settings.hrmoTitle || ''}
-              placeholder="HRMO Officials"
+              placeholder="e.g., HRMO Officials"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, hrmoTitle: e.target.value }))}
               className="mt-2 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs text-[var(--app-ink-secondary)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
@@ -1187,14 +1194,16 @@ export function SettingsView({
             <input
               type="text"
               value={settings.approvedByName}
+              placeholder="Full name"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, approvedByName: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
             <input
               type="text"
               value={settings.approvedByTitle}
+              placeholder="e.g., Schools Division Superintendent"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, approvedByTitle: e.target.value }))}
-              className="mt-2 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs text-[var(--app-ink-secondary)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-2 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs text-[var(--app-ink-secondary)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
         </div>
@@ -1212,9 +1221,10 @@ export function SettingsView({
             </label>
             <input
               type="text"
-              value={settings.divisionHeaderLine ?? 'TANGGAPAN NG MGA PAARALANG PANGSANGAY NG CAMARINES SUR'}
+              value={settings.divisionHeaderLine ?? ''}
+              placeholder="e.g., TANGGAPAN NG MGA PAARALANG PANGSANGAY NG ..."
               onChange={(e) => onUpdateSettings((p) => ({ ...p, divisionHeaderLine: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
           <div>
@@ -1223,9 +1233,10 @@ export function SettingsView({
             </label>
             <input
               type="text"
-              value={settings.districtName ?? 'Tigaon'}
+              value={settings.districtName ?? ''}
+              placeholder="Enter district name"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, districtName: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
           <div>
@@ -1234,9 +1245,10 @@ export function SettingsView({
             </label>
             <input
               type="text"
-              value={settings.transmittalSchoolLabel ?? 'Tinawagan NHS'}
+              value={settings.transmittalSchoolLabel ?? ''}
+              placeholder="Short school name"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, transmittalSchoolLabel: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
           <div>
@@ -1245,9 +1257,10 @@ export function SettingsView({
             </label>
             <input
               type="text"
-              value={settings.psdsName ?? 'MINNIE E. TALAGUIT'}
+              value={settings.psdsName ?? ''}
+              placeholder="Supervisor full name"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, psdsName: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
           <div>
@@ -1256,9 +1269,10 @@ export function SettingsView({
             </label>
             <input
               type="text"
-              value={settings.psdsTitle ?? 'Public Schools District Supervisor'}
+              value={settings.psdsTitle ?? ''}
+              placeholder="Public Schools District Supervisor"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, psdsTitle: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
           <div>
@@ -1267,9 +1281,10 @@ export function SettingsView({
             </label>
             <input
               type="text"
-              value={settings.psdsDistrict ?? 'Tigaon District'}
+              value={settings.psdsDistrict ?? ''}
+              placeholder="e.g., District Name"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, psdsDistrict: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
         </div>

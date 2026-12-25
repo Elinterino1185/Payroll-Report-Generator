@@ -376,11 +376,22 @@ export function DashboardView({
       {/* Unboxed Workspace Header Band */}
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div className="min-w-0">
-          <div className="text-xs font-medium text-[var(--app-ink-muted)]">
-            {settings.regionDivision} · Station {settings.stationCode}
-          </div>
+          {(settings.regionDivision || settings.stationCode) ? (
+            <div className="text-xs font-medium text-[var(--app-ink-muted)]">
+              {[
+                settings.regionDivision,
+                settings.stationCode ? `Station ${settings.stationCode}` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </div>
+          ) : (
+            <div className="text-xs font-medium text-[var(--app-ink-muted)]">
+              School Profile Not Configured — Fill in School Settings
+            </div>
+          )}
           <h2 className="mt-1 text-2xl font-bold tracking-tight text-[var(--app-ink)]">
-            {settings.schoolName}
+            {settings.schoolName || 'Payroll Reports Workspace'}
           </h2>
           <p className="mt-1 text-sm text-[var(--app-ink-secondary)]">
             Monthly Individual Work Attendance &amp; Payroll Report for{' '}

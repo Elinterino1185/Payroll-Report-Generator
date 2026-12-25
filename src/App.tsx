@@ -1508,10 +1508,11 @@ export default function App() {
 
           <div className="border-t border-white/10 pt-2">
             <div className="truncate font-semibold text-[#e8f2ed]">
-              {settings.schoolName}
+              {settings.schoolName || 'School Profile Not Set'}
             </div>
             <div className="mt-0.5 text-[var(--app-sidebar-muted)] tabular-nums">
-              Station {settings.stationCode} · {employees.length} staff
+              {settings.stationCode ? `Station ${settings.stationCode} · ` : ''}
+              {employees.length} staff
             </div>
             <div className="mt-0.5 font-mono text-[11px] text-[#9cb8ab] tabular-nums">
               {MONTH_NAMES[month - 1]} {year}

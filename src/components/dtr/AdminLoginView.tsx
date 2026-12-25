@@ -46,7 +46,7 @@ export function AdminLoginView({
   onAuthenticated,
 }: AdminLoginViewProps) {
   const [mode, setMode] = useState<'auth' | 'forgot'>('auth');
-  const [username, setUsername] = useState(needsSetup ? 'admin' : '');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -283,12 +283,25 @@ export function AdminLoginView({
           <p className="mt-0.5 text-[10.5px] font-medium tracking-wide text-[#8fb3a3]">
             Developed by Sir El Interino
           </p>
-          <p className="mt-2 text-xs font-medium text-[#b5cdc2]">
-            {settings.schoolName}
-          </p>
-          <p className="mt-0.5 text-[11px] text-[var(--app-sidebar-muted)]">
-            {settings.regionDivision} · Station {settings.stationCode}
-          </p>
+          {settings.schoolName ? (
+            <p className="mt-2 text-xs font-medium text-[#b5cdc2]">
+              {settings.schoolName}
+            </p>
+          ) : (
+            <p className="mt-2 text-xs font-medium text-[#b5cdc2]">
+              DepEd DTR, Form 7, MPWRS &amp; Transmittal
+            </p>
+          )}
+          {(settings.regionDivision || settings.stationCode) && (
+            <p className="mt-0.5 text-[11px] text-[var(--app-sidebar-muted)]">
+              {[
+                settings.regionDivision,
+                settings.stationCode ? `Station ${settings.stationCode}` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
         </div>
 
         {/* Forgot Password Flow */}

@@ -859,9 +859,9 @@ function buildOfficialReportWorksheet(
         { text: 'service rendered, absences/leaves, undertimes, separation from the service, transfers of office, etc.,', font: { name: REPORT_FONT, size: 7.5, bold: true, color: { argb: RED_ARGB } } },
         { text: ' incurred by the above-listed employees totaling ', font: { name: REPORT_FONT, size: 7.5, color: { argb: BLACK_ARGB } } },
         { text: mpwrsEmployeeCountText, font: { name: REPORT_FONT, size: 7.5, bold: true, underline: true, color: { argb: BLACK_ARGB } } },
-        { text: `, for the month/year ${monthLabel.toUpperCase()}, based on the entries/information in the accompanying MPWRS, & original copies of Daily Time Records (DTRs) duly certified by them & verified by their immediate supervisor; said DTRs are systematically & securely filed / stored in this Office for a period of at least 10 years, & shall be made available to DepEd / SDO-Camarines Sur officials, COA Audit Team & other govt. oversight offices for verification/validation.\n\nFurther, I hereby hold myself responsible / accountable `, font: { name: REPORT_FONT, size: 7.5, color: { argb: BLACK_ARGB } } },
+        { text: `, for the month/year ${monthLabel.toUpperCase()}, based on the entries/information in the accompanying MPWRS, & original copies of Daily Time Records (DTRs) duly certified by them & verified by their immediate supervisor; said DTRs are systematically & securely filed / stored in this Office for a period of at least 10 years, & shall be made available to DepEd / Schools Division Office officials, COA Audit Team & other govt. oversight offices for verification/validation.\n\nFurther, I hereby hold myself responsible / accountable `, font: { name: REPORT_FONT, size: 7.5, color: { argb: BLACK_ARGB } } },
         { text: 'administratively and/or criminally,', font: { name: REPORT_FONT, size: 7.5, bold: true, italic: true, color: { argb: RED_ARGB } } },
-        { text: ' for any misrepresentation in this document as may be determined by the officials of the DepEd - SDO Camarines Sur, the COA Audit Team, or any government oversight offices, that resulted or may result in the irregular, unnecessary, excessive, extravagant, or unconscionable public expenditures of government funds.', font: { name: REPORT_FONT, size: 7.5, color: { argb: BLACK_ARGB } } },
+        { text: ' for any misrepresentation in this document as may be determined by the officials of the DepEd - Schools Division Office, the COA Audit Team, or any government oversight offices, that resulted or may result in the irregular, unnecessary, excessive, extravagant, or unconscionable public expenditures of government funds.', font: { name: REPORT_FONT, size: 7.5, color: { argb: BLACK_ARGB } } },
       ],
     };
     leftBody.alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
@@ -888,7 +888,7 @@ function buildOfficialReportWorksheet(
 
     ws.mergeCells(boxTop + 1, rightStartCol, boxTop + 1, totalCols);
     const hrmoSig = ws.getCell(boxTop + 1, rightStartCol);
-    hrmoSig.value = `Date: ________          ${settings.hrmoName || 'MARIA DIVINA H. CALLEJA'}\n                                   ${settings.hrmoTitle || 'HRMO Officials'}`;
+    hrmoSig.value = `Date: ________          ${settings.hrmoName || '______________________'}\n                                   ${settings.hrmoTitle || 'HRMO Officials'}`;
     hrmoSig.font = { name: REPORT_FONT, size: 7.5, bold: true, color: { argb: BLACK_ARGB } };
     hrmoSig.alignment = { horizontal: 'center', vertical: 'bottom', wrapText: true };
 
@@ -1103,21 +1103,18 @@ function buildTransmittalWorksheet(
     });
   }
 
-  const districtValue = (settings.districtName || 'Tigaon').trim();
-  const divisionLine = (
-    settings.divisionHeaderLine ||
-    'TANGGAPAN NG MGA PAARALANG PANGSANGAY NG CAMARINES SUR'
-  ).trim();
+  const districtValue = (settings.districtName || '').trim();
+  const divisionLine = (settings.divisionHeaderLine || '').trim();
   const defaultSchoolAssign = (
-    settings.transmittalSchoolLabel || 'Tinawagan NHS'
+    settings.transmittalSchoolLabel || settings.schoolName || ''
   ).trim();
   const regionLine = extractRegionFilipinoExcel(settings.regionDivision);
-  const psdsName = (settings.psdsName || 'MINNIE E. TALAGUIT').trim();
+  const psdsName = (settings.psdsName || '').trim();
   const psdsTitle = (
     settings.psdsTitle || 'Public Schools District Supervisor'
   ).trim();
   const psdsDistrict = (
-    settings.psdsDistrict || `${districtValue} District`
+    settings.psdsDistrict || (districtValue ? `${districtValue} District` : '')
   ).trim();
 
   // Official Filipino DepEd Letterhead

@@ -58,21 +58,18 @@ export function TransmittalView({
     : null;
 
   const monthLabel = `${MONTH_NAMES[month - 1]} ${year}`;
-  const districtValue = (settings.districtName || 'Tigaon').trim();
-  const divisionLine = (
-    settings.divisionHeaderLine ||
-    'TANGGAPAN NG MGA PAARALANG PANGSANGAY NG CAMARINES SUR'
-  ).trim();
+  const districtValue = (settings.districtName || '').trim();
+  const divisionLine = (settings.divisionHeaderLine || '').trim();
   const defaultSchoolAssign = (
-    settings.transmittalSchoolLabel || 'Tinawagan NHS'
+    settings.transmittalSchoolLabel || settings.schoolName || ''
   ).trim();
   const regionLine = extractRegionFilipino(settings.regionDivision);
-  const psdsName = (settings.psdsName || 'MINNIE E. TALAGUIT').trim();
+  const psdsName = (settings.psdsName || '').trim();
   const psdsTitle = (
     settings.psdsTitle || 'Public Schools District Supervisor'
   ).trim();
   const psdsDistrict = (
-    settings.psdsDistrict || `${districtValue} District`
+    settings.psdsDistrict || (districtValue ? `${districtValue} District` : '')
   ).trim();
 
   const list = summaries

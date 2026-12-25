@@ -689,14 +689,14 @@ export function ReportsView({
                       {displayedList.length}
                     </span>
                     , for the month/year{' '}
-                    <strong className="underline">{monthLabelUpper}</strong>, based on the entries/information in the accompanying MPWRS, &amp; original copies of Daily Time Records (DTRs) duly certified by them &amp; verified by their immediate supervisor; said DTRs are systematically &amp; securely filed / stored in this Office for a period of at least 10 years, &amp; shall be made available to DepEd / SDO-Camarines Sur officials, COA Audit Team &amp; other govt. oversight offices for verification/validation.
+                    <strong className="underline">{monthLabelUpper}</strong>, based on the entries/information in the accompanying MPWRS, &amp; original copies of Daily Time Records (DTRs) duly certified by them &amp; verified by their immediate supervisor; said DTRs are systematically &amp; securely filed / stored in this Office for a period of at least 10 years, &amp; shall be made available to DepEd / Schools Division Office officials, COA Audit Team &amp; other govt. oversight offices for verification/validation.
                   </p>
                   <p>
                     Further, I hereby hold myself responsible / accountable{' '}
                     <strong className="text-red-600 italic">
                       administratively and/or criminally,
                     </strong>{' '}
-                    for any misrepresentation in this document as may be determined by the officials of the DepEd - SDO Camarines Sur, the COA Audit Team, or any government oversight offices, that resulted or may result in the irregular, unnecessary, excessive, extravagant, or unconscionable public expenditures of government funds.
+                    for any misrepresentation in this document as may be determined by the officials of the DepEd - Schools Division Office, the COA Audit Team, or any government oversight offices, that resulted or may result in the irregular, unnecessary, excessive, extravagant, or unconscionable public expenditures of government funds.
                   </p>
                 </div>
 
@@ -740,7 +740,7 @@ export function ReportsView({
                     </div>
                     <div className="text-center">
                       <div className="min-w-[140px] border-b border-black px-1 pb-0.5 text-[9.5px] font-bold">
-                        {settings.hrmoName || 'MARIA DIVINA H. CALLEJA'}
+                        {settings.hrmoName || '\u00A0'}
                       </div>
                       <div className="mt-0.5 text-[9px]">
                         {settings.hrmoTitle || 'HRMO Officials'}
