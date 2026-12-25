@@ -1563,6 +1563,21 @@ export default function App() {
             </div>
           </div>
 
+          <div className="flex flex-1 justify-center px-1 min-w-0">
+            <a
+              href="https://depedph-my.sharepoint.com/personal/lino_interino_deped_gov_ph/Documents/Employees%20DataSet%20Template.xlsx?web=1"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Download Employees DataSet Template.xlsx"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs font-medium text-[var(--app-ink-secondary)] transition-colors hover:border-teal-600/50 hover:text-[var(--app-ink)] whitespace-nowrap"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
+              <span className="hidden xl:inline">Employees DataSet Template.xlsx</span>
+              <span className="hidden sm:inline xl:hidden">DataSet Template</span>
+              <Download className="h-3 w-3 shrink-0 opacity-75" />
+            </a>
+          </div>
+
           <div className="flex items-center gap-2.5 shrink-0">
             <span className="hidden font-mono text-xs font-medium text-[var(--app-ink-muted)] tabular-nums md:inline">
               {MONTH_NAMES[month - 1]} {year}
