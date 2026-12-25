@@ -23,7 +23,7 @@ interface TransmittalViewProps {
 
 function formatSchoolDisplayLine(rawName: string): string {
   const trimmed = (rawName || '').trim();
-  if (!trimmed) return 'Tinawagan National High School';
+  if (!trimmed) return '';
   const keepUpper = new Set(['NHS', 'SHS', 'ES', 'IS', 'MEM', 'CS']);
   return trimmed
     .split(/\s+/)
@@ -38,7 +38,7 @@ function formatSchoolDisplayLine(rawName: string): string {
 function extractRegionFilipino(regionDivision: string): string {
   const match = (regionDivision || '').match(/\bREGION\s+([IVXLCDM]+|\d+)\b/i);
   if (match) return `Rehiyon ${match[1].toUpperCase()}`;
-  return 'Rehiyon V';
+  return '';
 }
 
 export function TransmittalView({
@@ -65,9 +65,7 @@ export function TransmittalView({
   ).trim();
   const regionLine = extractRegionFilipino(settings.regionDivision);
   const psdsName = (settings.psdsName || '').trim();
-  const psdsTitle = (
-    settings.psdsTitle || 'Public Schools District Supervisor'
-  ).trim();
+  const psdsTitle = (settings.psdsTitle || '').trim();
   const psdsDistrict = (
     settings.psdsDistrict || (districtValue ? `${districtValue} District` : '')
   ).trim();

@@ -252,8 +252,13 @@ export function normalizePunchString(raw: unknown): string {
   if (raw === null || raw === undefined || raw === '') return '';
   if (typeof raw === 'number') return normalizeTimeString(raw);
 
-  const text = String(raw).trim().toUpperCase();
-  if (!text || text === '-' || text === '--' || text === '12:00 AM' || text === '00:00' || text === '00:00:00') {
+  const text = String(raw)
+    .trim()
+    .toUpperCase()
+    .replace(/\bA\.?\s*M\.?(?=$|\s)/g, 'AM')
+    .replace(/\bP\.?\s*M\.?(?=$|\s)/g, 'PM')
+    .replace(/\b(NN|NOON)\b/g, 'PM');
+  if (!text || text === '-' || text === '--' || text === '—' || text === 'N/A' || text === 'NONE' || text === '12:00 AM' || text === '00:00' || text === '00:00:00') {
     return '';
   }
 
@@ -886,6 +891,16 @@ export function computeEmployeeAttendance(
   let totalAbsentMins = 0;
   let totalDedMins = 0;
 
+  // Pre-collect last actual punched/leave day once (avoids scanning entriesMap on every day iteration)
+  const isIgnoredCalendarRemark = (remark: string) => {
+    const r = (remark || '').trim().toUpperCase();
+    return !r || /\b(SATURDAY|SUNDAY|HOLIDAY|CHRISTMAS|RIZAL|NEW YEAR|IMMACULATE)\b/.test(r);
+  };
+  const loggedDays = Object.values(entriesMap)
+    .filter((e) => e.amIn || e.amOut || e.pmIn || e.pmOut || !isIgnoredCalendarRemark(e.rawRemark))
+    .map((e) => e.day);
+  const maxLoggedDay = loggedDays.length > 0 ? Math.max(...loggedDays) : 0;
+
   // Pre-collect Wellness Leave days to enforce DO 002 s. 2026 caps (5 days/yr, max 3 consecutive)
   const wellnessDaysSorted = Object.values(entriesMap)
     .filter((e) => matchCscLeaveByRemark(e.rawRemark)?.id === 'wellness')
@@ -1067,17 +1082,8 @@ export function computeEmployeeAttendance(
       continue;
     }
 
-    // If employee has DTR logs for this month, determine last actual punched/leave day
+    // If employee has DTR logs for this month, skip blank days after the last actual punched/leave day
     // so printed future holidays (e.g. Dec 25/30) or weekends never cause future blank days to be marked absent.
-    const isIgnoredCalendarRemark = (remark: string) => {
-      const r = (remark || '').trim().toUpperCase();
-      return !r || /\b(SATURDAY|SUNDAY|HOLIDAY|CHRISTMAS|RIZAL|NEW YEAR|IMMACULATE)\b/.test(r);
-    };
-    const loggedDays = Object.values(entriesMap)
-      .filter((e) => e.amIn || e.amOut || e.pmIn || e.pmOut || !isIgnoredCalendarRemark(e.rawRemark))
-      .map((e) => e.day);
-    const maxLoggedDay = loggedDays.length > 0 ? Math.max(...loggedDays) : 0;
-
     if (!anyPunch && !rawEntry.rawRemark && d > maxLoggedDay) {
       days.push({
         day: d,

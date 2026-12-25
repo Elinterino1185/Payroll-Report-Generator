@@ -202,7 +202,7 @@ export function buildEmployeeDtrEmail(
   const textLines: string[] = [
     `Dear ${emp.name},`,
     '',
-    `Please find below your individual Daily Time Record (DTR) summary from ${schoolName} (${settings.regionDivision}) for ${monthLabel}.`,
+    `Please find below your individual Daily Time Record (DTR) summary from ${schoolName}${settings.regionDivision ? ` (${settings.regionDivision})` : ''} for ${monthLabel}.`,
     openingNote,
     '',
     `Employee No.: ${emp.empNo || '—'}`,

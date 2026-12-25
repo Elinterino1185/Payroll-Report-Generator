@@ -966,17 +966,22 @@ function setCachedDtr(key: string, records: NormalizedDtrRecord[]): void {
  * into exact 24-hour "HH:MM", strictly dropping seconds without LLM rounding mistakes.
  */
 function normalizeServerDtrTime(raw: string): string {
-  const s = (raw || '').trim().toUpperCase();
-  if (!s || s === '-' || s === '--' || s === 'N/A') return '';
-  const m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/);
+  const s = (raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\bA\.?\s*M\.?(?=$|\s)/g, 'AM')
+    .replace(/\bP\.?\s*M\.?(?=$|\s)/g, 'PM')
+    .replace(/\b(NN|NOON)\b/g, 'PM');
+  if (!s || s === '-' || s === '--' || s === '—' || s === 'N/A' || s === 'NONE') return '';
+  const m = s.match(/^(\d{1,2})[:.;](\d{2})(?::\d{2})?\s*(AM|PM|A|P)?$/);
   if (!m) return '';
   let hh = Number(m[1]);
   const mm = Number(m[2]);
   const meridiem = m[3];
   if (!Number.isFinite(hh) || !Number.isFinite(mm) || mm < 0 || mm > 59) return '';
-  if (meridiem === 'AM') {
+  if (meridiem === 'AM' || meridiem === 'A') {
     if (hh === 12) hh = 0;
-  } else if (meridiem === 'PM') {
+  } else if (meridiem === 'PM' || meridiem === 'P') {
     if (hh < 12) hh += 12;
   }
   if (hh < 0 || hh > 23) return '';
@@ -1035,8 +1040,17 @@ app.post('/api/parse-dtr', requireAdminAuth, async (req: Request, res: Response)
       ? rawBase64.slice(rawBase64.indexOf(',') + 1)
       : rawBase64;
 
-    const defaultMonth = body.defaultMonth ?? 12;
-    const defaultYear = body.defaultYear ?? 2026;
+    const nowDate = new Date();
+    const rawDefaultMonth = Number(body.defaultMonth);
+    const rawDefaultYear = Number(body.defaultYear);
+    const defaultMonth =
+      Number.isInteger(rawDefaultMonth) && rawDefaultMonth >= 1 && rawDefaultMonth <= 12
+        ? rawDefaultMonth
+        : nowDate.getMonth() + 1;
+    const defaultYear =
+      Number.isInteger(rawDefaultYear) && rawDefaultYear >= 2000 && rawDefaultYear <= 2100
+        ? rawDefaultYear
+        : nowDate.getFullYear();
     const cacheKey = crypto
       .createHash('sha256')
       .update(base64Data)
@@ -1232,7 +1246,11 @@ RULES:
       return;
     }
 
-    const parsed = JSON.parse(jsonText) as {
+    const cleanedJsonText = jsonText
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const parsed = JSON.parse(cleanedJsonText) as {
       records?: {
         employeeName?: string;
         empNo?: string;
@@ -1243,9 +1261,9 @@ RULES:
       }[];
     };
 
-    // Convert compact pipe-delimited rows into normalized HH:MM entries & deduplicate two-up copies
+    // Convert compact pipe-delimited rows into normalized HH:MM entries, merge multi-page continuations, & deduplicate two-up copies
     const rawRecords = Array.isArray(parsed.records) ? parsed.records : [];
-    const seenKeys = new Set<string>();
+    const recordIndexByKey = new Map<string, number>();
     const dedupedRecords: NormalizedDtrRecord[] = [];
 
     for (let idx = 0; idx < rawRecords.length; idx++) {
@@ -1262,6 +1280,8 @@ RULES:
 
       const normName = String(rec.employeeName || '')
         .toUpperCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^A-Z0-9]/g, '');
       // Allow unnamed records (e.g. cropped DTR screenshot uploaded directly on an employee's worksheet) if entries exist
       if (!normName && entries.length === 0) continue;
@@ -1274,8 +1294,20 @@ RULES:
       const key = normName
         ? `${normName}_${recMonth}_${recYear}`
         : `unnamed_${idx}`;
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
+      const existingIdx = recordIndexByKey.get(key);
+      if (existingIdx !== undefined) {
+        const target = dedupedRecords[existingIdx];
+        const existingDays = new Set(target.entries.map((e) => e.day));
+        const newEntries = entries.filter((e) => !existingDays.has(e.day));
+        const overlapCount = entries.length - newEntries.length;
+        // Merge continuation pages (e.g. days 1-15 + 16-31); skip duplicate two-up copies
+        if (newEntries.length > 0 && overlapCount < entries.length * 0.7) {
+          target.entries = [...target.entries, ...newEntries].sort((a, b) => a.day - b.day);
+          if (!target.empNo && rec.empNo) target.empNo = String(rec.empNo).trim();
+        }
+        continue;
+      }
+      recordIndexByKey.set(key, dedupedRecords.length);
 
       dedupedRecords.push({
         employeeName: String(rec.employeeName || '').trim(),

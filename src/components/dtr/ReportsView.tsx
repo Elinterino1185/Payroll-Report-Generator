@@ -743,7 +743,7 @@ export function ReportsView({
                         {settings.hrmoName || '\u00A0'}
                       </div>
                       <div className="mt-0.5 text-[9px]">
-                        {settings.hrmoTitle || 'HRMO Officials'}
+                        {settings.hrmoTitle || '\u00A0'}
                       </div>
                     </div>
                   </div>

@@ -457,7 +457,7 @@ export function SettingsView({
                       : {}),
                   }));
                   setConfirmResetDefaults(false);
-                  setResetNotice('Settings restored to school defaults (your uploaded logo and DTR data were kept).');
+                  setResetNotice('Settings cleared to blank defaults (your uploaded logo and DTR data were kept).');
                 }}
                 className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 whitespace-nowrap"
               >
@@ -917,7 +917,7 @@ export function SettingsView({
             <input
               type="text"
               value={settings.stationCode}
-              placeholder="e.g., 646"
+              placeholder="Enter station code"
               onChange={(e) =>
                 onUpdateSettings((p) => ({ ...p, stationCode: e.target.value }))
               }
@@ -929,7 +929,7 @@ export function SettingsView({
             <input
               type="text"
               value={settings.regionDivision}
-              placeholder="e.g., REGION V - Division of ..."
+              placeholder="Enter region and division"
               onChange={(e) =>
                 onUpdateSettings((p) => ({ ...p, regionDivision: e.target.value }))
               }
@@ -1270,7 +1270,7 @@ export function SettingsView({
             <input
               type="text"
               value={settings.psdsTitle ?? ''}
-              placeholder="Public Schools District Supervisor"
+              placeholder="Supervisor title"
               onChange={(e) => onUpdateSettings((p) => ({ ...p, psdsTitle: e.target.value }))}
               className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />

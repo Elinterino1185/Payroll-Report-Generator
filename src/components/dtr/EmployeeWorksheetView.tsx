@@ -20,9 +20,7 @@ import {
   SchoolSettings,
   WeekdayKey,
 } from '../../types/dtr';
-import { safeParseJsonResponse } from '../../utils/apiResponse';
-import { authFetch } from '../../utils/adminAuth';
-import { prepareDtrFilePayload } from '../../utils/dtrUpload';
+import { parseDtrFilesBatch } from '../../utils/dtrUpload';
 import {
   UploadModalSummary,
   UploadProgressModal,
@@ -53,6 +51,7 @@ interface EmployeeWorksheetViewProps {
   settings: SchoolSettings;
   month: number;
   year: number;
+  effectiveOnline?: boolean;
   onSelectEmployee: (employeeId: string) => void;
   onUpdateDayEntry: (
     employeeId: string,
@@ -66,7 +65,7 @@ interface EmployeeWorksheetViewProps {
       fileName: string;
       record: ParsedDtrRecordFromApi;
     }[],
-    options?: { stayOnImport?: boolean }
+    options?: { stayOnImport?: boolean; autoSwitchPeriod?: boolean }
   ) => void;
   onFillFromSchedule: (employeeId: string) => void;
   onClearWorksheet: (employeeId: string) => void;
@@ -142,6 +141,7 @@ export function EmployeeWorksheetView({
   settings,
   month,
   year,
+  effectiveOnline = true,
   onSelectEmployee,
   onUpdateDayEntry,
   onUpdateReason,
@@ -234,30 +234,18 @@ export function EmployeeWorksheetView({
     setUploadModalOpen(true);
     setUploadModalSummary(null);
     try {
-      const { base64, mimeType } = await prepareDtrFilePayload(file);
-
-      const res = await authFetch('/api/parse-dtr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileBase64: base64,
-          mimeType,
-          fileName: file.name,
-          defaultMonth: month,
-          defaultYear: year,
-        }),
+      const [batchResult] = await parseDtrFilesBatch([file], {
+        defaultMonth: month,
+        defaultYear: year,
+        concurrency: 1,
+        allowCloudFallback: effectiveOnline,
       });
 
-      const payload = await safeParseJsonResponse<{
-        error?: string;
-        records?: ParsedDtrRecordFromApi[];
-      }>(res, file.name);
-
-      if (!res.ok) {
-        throw new Error(payload.error || `Failed to read ${file.name}`);
+      if (!batchResult || !batchResult.ok) {
+        throw new Error(batchResult?.error || `Failed to read ${file.name}`);
       }
 
-      const records = payload.records || [];
+      const records = batchResult.records || [];
       if (records.length === 0) {
         throw new Error(`No readable DTR rows were found in ${file.name}.`);
       }
@@ -279,9 +267,8 @@ export function EmployeeWorksheetView({
         const m = matchEmployeeToRoster(chosen.employeeName, chosen.empNo, roster, file.name);
         if (m.employeeId && m.employeeId !== active.employee.id) {
           const other = roster.find((e) => e.id === m.employeeId);
-          setImportError(
-            `This DTR appears to belong to ${chosen.employeeName || file.name} (matched ${other?.name || 'another employee'}). Loaded into ${other?.sheetTabName || 'their worksheet'} instead.`
-          );
+          const redirectMsg = `This DTR appears to belong to ${chosen.employeeName || file.name} (matched ${other?.name || 'another employee'}). Loaded into ${other?.sheetTabName || 'their worksheet'} instead.`;
+          setImportError(redirectMsg);
           onApplyParsedDtr([
             {
               employeeId: m.employeeId,
@@ -289,6 +276,11 @@ export function EmployeeWorksheetView({
               record: chosen,
             },
           ]);
+          setUploadModalSummary({
+            type: 'warning',
+            headline: `Loaded into ${other?.sheetTabName || 'matched employee'}`,
+            detail: redirectMsg,
+          });
           return;
         }
       }

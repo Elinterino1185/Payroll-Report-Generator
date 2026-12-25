@@ -63,7 +63,7 @@ interface ImportDtrViewProps {
       fileName: string;
       record: ParsedDtrRecordFromApi;
     }[],
-    options?: { stayOnImport?: boolean }
+    options?: { stayOnImport?: boolean; autoSwitchPeriod?: boolean }
   ) => void;
   onOpenWorksheet?: (employeeId: string) => void;
 }
@@ -133,6 +133,7 @@ export function ImportDtrView({
 
     const totalCount = uniqueFiles.length;
     let appliedTotal = 0;
+    let needsMatchTotal = 0;
     let disregardedTotal = duplicateFiles.length;
     let failedCount = 0;
     let firstError: string | null = null;
@@ -217,11 +218,23 @@ export function ImportDtrView({
             return;
           }
 
-          const itemsForFile: StagedDtrImportItem[] = [];
+          const autoAppliedForFile: StagedDtrImportItem[] = [];
+          const unmatchedForFile: StagedDtrImportItem[] = [];
           const disForFile: DisregardedDtrItem[] = [];
 
           for (let rIdx = 0; rIdx < result.records.length; rIdx++) {
             const rec = result.records[rIdx];
+            if (!rec.entries || rec.entries.length === 0) {
+              disForFile.push({
+                id: `dis_${Date.now()}_${i}_${rIdx}_empty`,
+                fileName: result.fileName,
+                employeeName: rec.employeeName || 'No DTR entries detected',
+                empNo: rec.empNo || '',
+                reason: 'No readable DTR rows found',
+              });
+              continue;
+            }
+
             let matchedEmployeeId: string | null = null;
             let matchConfidence: StagedDtrImportItem['matchConfidence'] = 'unmatched';
 
@@ -240,12 +253,19 @@ export function ImportDtrView({
             }
 
             if (!matchedEmployeeId) {
-              disForFile.push({
-                id: `dis_${Date.now()}_${i}_${rIdx}`,
+              // Keep readable unmatched DTRs in the Extracted DTR Queue so the user can assign them from the dropdown
+              unmatchedForFile.push({
+                id: `staged_${Date.now()}_${i}_${rIdx}_unmatched`,
                 fileName: result.fileName,
-                employeeName: rec.employeeName || 'Unknown',
-                empNo: rec.empNo || '',
-                reason: 'Not in DataSet roster (or ambiguous name)',
+                record: {
+                  ...rec,
+                  note: rec.note
+                    ? `${rec.note} — Pick the employee from the dropdown and click Apply to Worksheet.`
+                    : 'Not auto-matched to DataSet — pick the employee from the dropdown and click Apply to Worksheet.',
+                },
+                matchedEmployeeId: null,
+                matchConfidence: 'unmatched',
+                applied: false,
               });
               continue;
             }
@@ -263,7 +283,7 @@ export function ImportDtrView({
             }
             seenKeys.add(dedupKey);
 
-            itemsForFile.push({
+            autoAppliedForFile.push({
               id: `staged_${Date.now()}_${i}_${rIdx}`,
               fileName: result.fileName,
               record: rec,
@@ -278,24 +298,36 @@ export function ImportDtrView({
             setDisregarded((prev) => [...disForFile, ...prev]);
           }
 
-          if (itemsForFile.length > 0) {
-            appliedTotal += itemsForFile.length;
-            setStaged((prev) => [...itemsForFile, ...prev]);
+          if (unmatchedForFile.length > 0) {
+            needsMatchTotal += unmatchedForFile.length;
+            setStaged((prev) => [...unmatchedForFile, ...prev]);
+          }
+
+          if (autoAppliedForFile.length > 0) {
+            appliedTotal += autoAppliedForFile.length;
+            setStaged((prev) => [...autoAppliedForFile, ...prev]);
             if (uniqueFiles.length <= 2) {
               setExpandedIds((prev) => {
                 const next = new Set(prev);
-                itemsForFile.forEach((it) => next.add(it.id));
+                autoAppliedForFile.forEach((it) => next.add(it.id));
                 return next;
               });
             }
             // Stream directly into employee worksheets as each file completes
             onApplyRecords(
-              itemsForFile.map((it) => ({
+              autoAppliedForFile.map((it) => ({
                 employeeId: it.matchedEmployeeId!,
                 fileName: it.fileName,
                 record: it.record,
               })),
-              { stayOnImport: uniqueFiles.length > 1 || disregardedTotal > 0 }
+              {
+                stayOnImport:
+                  uniqueFiles.length > 1 ||
+                  disregardedTotal > 0 ||
+                  unmatchedForFile.length > 0 ||
+                  needsMatchTotal > 0,
+                autoSwitchPeriod: uniqueFiles.length === 1 && result.records.length === 1,
+              }
             );
           }
           for (const item of disForFile) {
@@ -304,7 +336,7 @@ export function ImportDtrView({
         },
       });
 
-      if (failedCount > 0 && appliedTotal === 0) {
+      if (failedCount > 0 && appliedTotal === 0 && needsMatchTotal === 0) {
         const msg =
           firstError || `Unable to read ${failedCount} uploaded file${failedCount > 1 ? 's' : ''}.`;
         setErrorMsg(msg);
@@ -312,6 +344,18 @@ export function ImportDtrView({
           type: 'error',
           headline: msg,
           skipped: modalSkipped,
+        });
+      } else if (needsMatchTotal > 0) {
+        const parts: string[] = [];
+        if (appliedTotal > 0) parts.push(`${appliedTotal} loaded`);
+        parts.push(`${needsMatchTotal} need manual matching`);
+        if (modalSkipped.length > 0) parts.push(`${modalSkipped.length} skipped`);
+        setUploadModalSummary({
+          type: 'warning',
+          headline: `Processed DTRs: ${parts.join(' · ')}.`,
+          detail:
+            'In the Extracted DTR Queue below, select the employee name from the dropdown for any unmatched file, then click Apply to Worksheet.',
+          skipped: modalSkipped.length > 0 ? modalSkipped : undefined,
         });
       } else if (failedCount > 0 || modalSkipped.length > 0) {
         const msg = `Loaded ${appliedTotal} DTR${appliedTotal === 1 ? '' : 's'}; ${modalSkipped.length} item${modalSkipped.length === 1 ? '' : 's'} skipped.`;
@@ -401,7 +445,7 @@ export function ImportDtrView({
           <div>
             <h2 className="text-base font-semibold text-[var(--app-ink)]">Import PDF DTRs</h2>
             <p className="mt-0.5 text-sm text-[var(--app-ink-secondary)]">
-              Upload one or multiple Form 48 / biometric DTR PDFs. Actual AM/PM timestamps are immediately placed into each matched employee&apos;s worksheet fields (left copy only for two-up DTRs), and non-roster PDFs are disregarded automatically.
+              Upload one or multiple Form 48 / biometric DTR PDFs. Actual AM/PM timestamps are immediately placed into each matched employee&apos;s worksheet fields (left copy only for two-up DTRs), and unmatched readable DTRs stay in the queue below so you can assign them manually.
             </p>
           </div>
           {preselectedEmployeeId && (
@@ -547,7 +591,7 @@ export function ImportDtrView({
                 Extracted DTR Queue ({staged.length})
               </h3>
               <p className="mt-0.5 text-xs text-[var(--app-ink-muted)]">
-                Matched records are automatically loaded into their employee worksheets. Review the check results below or open any worksheet to edit.
+                Matched records are automatically loaded into their employee worksheets. If any record is unmatched, pick the employee from its dropdown and click Apply to Worksheet.
               </p>
             </div>
             <div className="flex items-center gap-2">

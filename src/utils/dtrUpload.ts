@@ -185,11 +185,14 @@ export async function parseDtrFilesBatch(
             options.defaultYear
           );
           hadSelectableText = localParsed.hasSelectableText;
-          if (localParsed.records.length > 0) {
+          const usableRecords = localParsed.records.filter(
+            (rec) => Array.isArray(rec.entries) && rec.entries.length > 0
+          );
+          if (usableRecords.length > 0) {
             result = {
               ok: true,
               fileName: file.name,
-              records: localParsed.records,
+              records: usableRecords,
             };
             options.onItemComplete?.(result, index);
             return result;

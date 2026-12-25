@@ -10,7 +10,13 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
 interface TextSpan {
   x: number;
   y: number;
+  h: number;
   str: string;
+}
+
+interface ParsedTimeToken {
+  normalized: string; // HH:MM (24h)
+  hadExplicitMeridiem: boolean;
 }
 
 const MONTH_LOOKUP = new Map<string, number>(
@@ -20,48 +26,86 @@ const MONTH_LOOKUP = new Map<string, number>(
   ])
 );
 
+const HEADER_NOISE_RE =
+  /\b(?:REPUBLIC\s+OF\s+THE\s+PHILIPPINES|DEPARTMENT\s+OF\s+EDUCATION|DEPED|CIVIL\s+SERVICE|FORM\s+NO\.?\s*48|DAILY\s+TIME\s+RECORD|OFFICIAL\s+HOURS|ARRIVAL|DEPARTURE|UNDERTIME|SIGNATURE|VERIFIED\s+AS|IN\s+CHARGE|CERTIFIED\s+CORRECT|PRINT\s+NAME|REGULAR\s+DAYS|SATURDAYS?|SUNDAYS?|MONTH\s+OF|FOR\s+THE\s+MONTH|TIME\s+RECORD|EMPLOYEE\s+RECORD|BIOMETRIC\s+REPORT)\b/i;
+
+const FOOTER_LINE_RE =
+  /\b(?:PRINTED|DATE\s+PRINTED|GENERATED|TIMESTAMP|PAGE\s+\d+\s+OF\s+\d+|RUN\s+DATE|EXPORTED|TOTAL\s+HOURS|TOTAL\s+DAYS|UNDERTIME\s+HOURS|VERIFIED\s+BY|CERTIFIED\s+BY)\b/i;
+
+const MONTH_YEAR_RE =
+  /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b[\s,.\-]*(\d{4})/i;
+
+function normalizeMeridiemSuffix(raw: string): string {
+  return raw
+    .replace(/\bA\.?\s*M\.?(?=$|\s)/gi, 'AM')
+    .replace(/\bP\.?\s*M\.?(?=$|\s)/gi, 'PM')
+    .replace(/\b(NN|NOON)\b/gi, 'PM')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function parseTimeTokensFromRow(text: string): {
-  times: string[];
+  times: ParsedTimeToken[];
   cleanedRemainder: string;
 } {
-  const timeRe = /(^|[^\d:])(\d{1,2}:\d{2}(?::\d{2})?\s*(?:A\.?\s*M\.?|P\.?\s*M\.?)?)(?![\d:])/gi;
-  const times: string[] = [];
+  // Matches HH:MM[:SS] or HH.MM with optional AM/PM/A.M./P.M./NN/NOON
+  const timeRe =
+    /(^|[^\d:.])(\d{1,2}[:.]\d{2}(?::\d{2})?\s*(?:A\.?\s*M\.?|P\.?\s*M\.?|NN|NOON)?)(?![\d:.])/gi;
+  const times: ParsedTimeToken[] = [];
   let match: RegExpExecArray | null;
   while ((match = timeRe.exec(text)) !== null) {
-    const token = match[2].replace(/\s+/g, ' ').replace(/([AP])\.\s*M\.?/i, '$1M').trim();
-    const norm = normalizeTimeString(token);
-    if (norm) times.push(norm);
+    const rawToken = match[2];
+    const cleanToken = normalizeMeridiemSuffix(rawToken).replace(/(\d)\.(\d{2})/, '$1:$2');
+    const hadExplicitMeridiem = /(?:AM|PM|NN|NOON)/i.test(rawToken.replace(/\./g, ''));
+    const norm = normalizeTimeString(cleanToken);
+    if (norm) {
+      times.push({
+        normalized: norm,
+        hadExplicitMeridiem,
+      });
+    }
   }
   const cleanedRemainder = text
-    .replace(/\d{1,2}:\d{2}(?::\d{2})?\s*(?:A\.?\s*M\.?|P\.?\s*M\.?)?/gi, ' ')
+    .replace(
+      /\d{1,2}[:.]\d{2}(?::\d{2})?\s*(?:A\.?\s*M\.?|P\.?\s*M\.?|NN|NOON)?/gi,
+      ' '
+    )
     .replace(/\s+/g, ' ')
     .trim();
   return { times, cleanedRemainder };
 }
 
-function assignFourPunches(
-  times: string[],
-  rawLine: string
-): { amIn: string; amOut: string; pmIn: string; pmOut: string } {
+function assignFourPunches(times: ParsedTimeToken[]): {
+  amIn: string;
+  amOut: string;
+  pmIn: string;
+  pmOut: string;
+} {
   if (times.length === 0) {
     return { amIn: '', amOut: '', pmIn: '', pmOut: '' };
   }
-  // If raw times contain explicit PM/AM hints or 24h hours, infer slots cleanly
   const toMins = (hhmm: string) => {
     const [h, m] = hhmm.split(':').map(Number);
     return h * 60 + m;
   };
 
-  // In biometric DTRs without AM/PM markers, bare 01:00–06:59 after midday punches are afternoon PM
-  const adjusted = [...times];
+  // In biometric DTRs where afternoon punches omit AM/PM, convert bare 01:00–06:59
+  // appearing after a midday/afternoon punch (or as the 3rd/4th punch) into 13:00–18:59.
+  const adjusted = times.map((t) => t.normalized);
   let sawMiddayOrAfternoon = false;
   for (let i = 0; i < adjusted.length; i++) {
     const mins = toMins(adjusted[i]);
     if (mins >= 11 * 60 + 30) {
       sawMiddayOrAfternoon = true;
-    } else if (sawMiddayOrAfternoon && mins >= 60 && mins < 7 * 60 && !/\bAM\b/i.test(rawLine)) {
+    } else if (
+      !times[i].hadExplicitMeridiem &&
+      mins >= 60 &&
+      mins < 7 * 60 &&
+      (sawMiddayOrAfternoon || (times.length >= 3 && i >= 2))
+    ) {
       const [h, m] = adjusted[i].split(':').map(Number);
       adjusted[i] = `${String(h + 12).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      sawMiddayOrAfternoon = true;
     }
   }
 
@@ -101,24 +145,39 @@ function assignFourPunches(
     : { amIn: adjusted[0], amOut: '', pmIn: '', pmOut: '' };
 }
 
+function computeMedianHeight(spans: TextSpan[]): number {
+  const heights = spans
+    .map((s) => s.h)
+    .filter((h) => Number.isFinite(h) && h > 2 && h < 40)
+    .sort((a, b) => a - b);
+  if (heights.length === 0) return 8;
+  return heights[Math.floor(heights.length / 2)];
+}
+
+/**
+ * Group text spans into visual lines ordered top-to-bottom (viewport coordinates where y grows downward).
+ */
 function groupSpansIntoLines(spans: TextSpan[]): string[] {
   if (spans.length === 0) return [];
-  const sorted = [...spans].sort((a, b) => b.y - a.y || a.x - b.x);
-  const lines: TextSpan[][] = [];
-  const Y_TOLERANCE = 4.5;
+  const medianH = computeMedianHeight(spans);
+  const yTolerance = Math.min(7, Math.max(3.5, medianH * 0.62));
+  const sorted = [...spans].sort((a, b) => a.y - b.y || a.x - b.x);
+  const lines: { avgY: number; items: TextSpan[] }[] = [];
 
   for (const span of sorted) {
     const lastLine = lines[lines.length - 1];
-    if (lastLine && Math.abs(lastLine[0].y - span.y) <= Y_TOLERANCE) {
-      lastLine.push(span);
+    if (lastLine && Math.abs(lastLine.avgY - span.y) <= yTolerance) {
+      lastLine.items.push(span);
+      lastLine.avgY =
+        lastLine.items.reduce((sum, s) => sum + s.y, 0) / lastLine.items.length;
     } else {
-      lines.push([span]);
+      lines.push({ avgY: span.y, items: [span] });
     }
   }
 
   return lines
     .map((line) =>
-      line
+      line.items
         .sort((a, b) => a.x - b.x)
         .map((s) => s.str.trim())
         .filter(Boolean)
@@ -126,6 +185,70 @@ function groupSpansIntoLines(spans: TextSpan[]): string[] {
         .trim()
     )
     .filter(Boolean);
+}
+
+function sanitizeDetectedName(raw: string): string {
+  const cleaned = raw
+    .replace(/\b(?:ID|EMP(?:LOYEE)?\s*(?:NO\.?|ID|#)|DEPT\.?|POSITION|OFFICE|STATION)\s*[:#\-].*$/i, '')
+    .replace(/\((?:print\s*name|name|signature|in\s*charge)\)/gi, '')
+    .replace(/[_]{2,}/g, ' ')
+    .replace(/^[\s:,\-–—.]+|[\s:,\-–—.]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length < 3 || cleaned.length > 65) return '';
+  if (HEADER_NOISE_RE.test(cleaned)) return '';
+  if (FOOTER_LINE_RE.test(cleaned)) return '';
+  if (/\d{3,}/.test(cleaned)) return '';
+  if (MONTH_YEAR_RE.test(cleaned)) return '';
+  return cleaned;
+}
+
+function isLikelyPersonNameLine(line: string): boolean {
+  const clean = line.replace(/\s+/g, ' ').trim();
+  if (clean.length < 4 || clean.length > 65) return false;
+  if (HEADER_NOISE_RE.test(clean) || FOOTER_LINE_RE.test(clean) || MONTH_YEAR_RE.test(clean)) {
+    return false;
+  }
+  if (/\d/.test(clean) || /:/.test(clean)) return false;
+  // Pattern 1: "DELA CRUZ, JUAN M." or "NIÑO, MARIA"
+  if (/^[A-ZÑÁÉÍÓÚÜ][A-ZÑÁÉÍÓÚÜ\s.'-]{1,35},\s*[A-ZÑÁÉÍÓÚÜ][A-ZÑÁÉÍÓÚÜ\s.'-]+$/i.test(clean)) {
+    return true;
+  }
+  return false;
+}
+
+function normalizeRecordNameKey(name: string): string {
+  return name
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+function detectTwoUpSplitX(spans: TextSpan[], pageWidth: number): number | null {
+  if (spans.length < 20 || pageWidth <= 0) return null;
+  // Look for the largest horizontal gap among x-coordinates in the middle band [35%, 65%]
+  const xs = spans
+    .map((s) => s.x)
+    .filter((x) => x > pageWidth * 0.1 && x < pageWidth * 0.9)
+    .sort((a, b) => a - b);
+  if (xs.length < 10) return null;
+
+  let bestGap = 0;
+  let bestSplit = pageWidth * 0.5;
+  for (let i = 1; i < xs.length; i++) {
+    const prev = xs[i - 1];
+    const curr = xs[i];
+    const mid = (prev + curr) / 2;
+    if (mid >= pageWidth * 0.38 && mid <= pageWidth * 0.62) {
+      const gap = curr - prev;
+      if (gap > bestGap) {
+        bestGap = gap;
+        bestSplit = mid;
+      }
+    }
+  }
+  return bestGap >= pageWidth * 0.03 ? bestSplit : pageWidth * 0.5;
 }
 
 function extractRecordFromLines(
@@ -137,47 +260,66 @@ function extractRecordFromLines(
   let empNo = '';
   let month = defaultMonth;
   let year = defaultYear;
+  let monthPriority = 0; // 2 = explicit "For the month of" header, 1 = generic header
 
   const entries: ParsedDtrRecordFromApi['entries'] = [];
   const seenDays = new Set<number>();
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    const isFooter = FOOTER_LINE_RE.test(line);
 
-    // Detect Month & Year ("For the month of NOVEMBER, 2026" or "November 2026")
-    const monthMatch = line.match(
-      /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b[\s,.\-]*(\d{4})/i
-    );
-    if (monthMatch) {
-      const mNum = MONTH_LOOKUP.get(monthMatch[1].slice(0, 3).toLowerCase());
-      const yNum = Number(monthMatch[2]);
-      if (mNum) month = mNum;
-      if (yNum >= 2000 && yNum <= 2100) year = yNum;
+    // Detect Month & Year — strongly prefer explicit "For the Month of ..." header
+    // and never let printed/generated footers overwrite an already detected header month.
+    if (!isFooter) {
+      const monthMatch = line.match(MONTH_YEAR_RE);
+      if (monthMatch) {
+        const isExplicitHeader = /\b(?:FOR\s+THE\s+MONTH\s+OF|MONTH\s+OF|PERIOD|COVERING|DTR\s+FOR)\b/i.test(
+          line
+        );
+        const priority = isExplicitHeader ? 2 : i < 15 ? 1 : 0;
+        if (priority > 0 && priority > monthPriority) {
+          const mNum = MONTH_LOOKUP.get(monthMatch[1].slice(0, 3).toLowerCase());
+          const yNum = Number(monthMatch[2]);
+          if (mNum && yNum >= 2000 && yNum <= 2100) {
+            month = mNum;
+            year = yNum;
+            monthPriority = priority;
+          }
+        }
+      }
     }
 
     // Detect Employee Number
-    if (!empNo) {
+    if (!empNo && !isFooter) {
       const idMatch = line.match(
-        /\b(?:EMP(?:LOYEE)?\s*(?:NO\.?|NUM\.?|ID)|ID\s*(?:NO\.?|#)?)\s*[:\-]?\s*([0-9]{4,12})\b/i
+        /\b(?:EMP(?:LOYEE)?\s*(?:NO\.?|NUM\.?|ID)|ID\s*(?:NO\.?|#)?|BIOMETRIC\s*ID)\s*[:\-]?\s*([0-9]{4,12})\b/i
       );
       if (idMatch) empNo = idMatch[1];
     }
 
-    // Detect Employee Name
-    if (!employeeName) {
-      const labeledName = line.match(
-        /\b(?:NAME|EMPLOYEE\s*NAME)\s*[:\-]\s*([A-Z][A-Z\s,.'-]{3,60})/i
-      );
-      if (labeledName && !/CIVIL SERVICE|FORM\s*NO|DEPARTMENT/i.test(labeledName[1])) {
-        employeeName = labeledName[1].replace(/\bID\s*[:#].*$/i, '').trim();
-      } else if (
-        i < 12 &&
-        /^[A-ZÑ][A-ZÑ\s.'-]{2,},\s*[A-ZÑ][A-ZÑ\s.'-]+$/.test(line) &&
-        !/REPUBLIC|DEPARTMENT|EDUCATION|CAMARINES|TINAWAGAN|SERVICE\s+FORM/i.test(line)
-      ) {
-        employeeName = line.trim();
+    // Detect Employee Name (inline label, next-line label, or comma-formatted name up to line 25)
+    if (!employeeName && !isFooter) {
+      const labelOnlyMatch = line.match(/^(?:EMPLOYEE\s*)?NAME\s*[:\-]?\s*$/i);
+      if (labelOnlyMatch && i + 1 < lines.length) {
+        const candidate = sanitizeDetectedName(lines[i + 1]);
+        if (candidate) employeeName = candidate;
+      } else {
+        const labeledName = line.match(
+          /\b(?:EMPLOYEE\s*NAME|NAME)\s*[:\-]\s*([A-ZÑÁÉÍÓÚÜ][A-ZÑÁÉÍÓÚÜ\s,.'-]{2,65})/i
+        );
+        if (labeledName) {
+          const candidate = sanitizeDetectedName(labeledName[1]);
+          if (candidate) employeeName = candidate;
+        } else if (i < 25 && isLikelyPersonNameLine(line)) {
+          const candidate = sanitizeDetectedName(line);
+          if (candidate) employeeName = candidate;
+        }
       }
     }
+
+    // Skip footer/header lines before trying day-row parsing
+    if (isFooter) continue;
 
     // Parse Day Row (starts with 1..31, optionally prefixed by | or followed by . / ))
     const dayMatch = line.match(/^[\s|]*(\d{1,2})[.)]?(?:\s+|\|)(.*)$/);
@@ -185,8 +327,13 @@ function extractRecordFromLines(
     const day = Number(dayMatch[1]);
     if (!Number.isInteger(day) || day < 1 || day > 31 || seenDays.has(day)) continue;
 
-    // Ignore header lines like "48" or date lines like "1 to 30"
-    if (/^\s*(?:to|-\s*\d{1,2}|of)\b/i.test(dayMatch[2])) continue;
+    // Ignore header ranges like "1 to 30", "48", or date strings like "25 Dec 2026"
+    if (
+      /^\s*(?:to|-\s*\d{1,2}|of|hrs?|hours?|days?)\b/i.test(dayMatch[2]) ||
+      /^\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4}/i.test(dayMatch[2])
+    ) {
+      continue;
+    }
 
     const rest = dayMatch[2].trim();
     const { times, cleanedRemainder } = parseTimeTokensFromRow(rest);
@@ -200,7 +347,10 @@ function extractRecordFromLines(
       times.length === 0 && /^(?:sat(?:urday)?|sun(?:day)?)\.?$/i.test(cleanedRemainder);
     if (isPureWeekend || (times.length === 0 && !cleanRemark)) continue;
 
-    const punches = assignFourPunches(times, rest);
+    // Ignore stray non-row header numbers that have no times and only generic noise
+    if (times.length === 0 && HEADER_NOISE_RE.test(cleanRemark)) continue;
+
+    const punches = assignFourPunches(times);
     seenDays.add(day);
     entries.push({
       day,
@@ -222,6 +372,34 @@ function extractRecordFromLines(
   };
 }
 
+function mergeRecordEntries(
+  target: ParsedDtrRecordFromApi,
+  incoming: ParsedDtrRecordFromApi
+): boolean {
+  const existingByDay = new Map(target.entries.map((e) => [e.day, e]));
+  let overlapCount = 0;
+  let addedCount = 0;
+
+  for (const entry of incoming.entries) {
+    if (existingByDay.has(entry.day)) {
+      overlapCount += 1;
+    } else {
+      existingByDay.set(entry.day, entry);
+      addedCount += 1;
+    }
+  }
+
+  // Mostly overlapping -> treat as duplicate copy (skip)
+  if (addedCount === 0 || overlapCount >= incoming.entries.length * 0.7) {
+    return false;
+  }
+
+  target.entries = Array.from(existingByDay.values()).sort((a, b) => a.day - b.day);
+  if (!target.empNo && incoming.empNo) target.empNo = incoming.empNo;
+  if (!target.employeeName && incoming.employeeName) target.employeeName = incoming.employeeName;
+  return true;
+}
+
 export async function parseDtrPdfLocallyOffline(
   file: File,
   defaultMonth: number,
@@ -236,7 +414,7 @@ export async function parseDtrPdfLocallyOffline(
 
   let totalTextItems = 0;
   const records: ParsedDtrRecordFromApi[] = [];
-  const seenKeys = new Set<string>();
+  const recordIndexByKey = new Map<string, number>();
 
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p);
@@ -247,36 +425,66 @@ export async function parseDtrPdfLocallyOffline(
     for (const item of textContent.items) {
       if (!('str' in item) || !item.str.trim()) continue;
       totalTextItems += 1;
+      // Convert PDF user-space coordinates into upright viewport coordinates (handles rotated PDFs!)
+      const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+      const fontHeight = Math.max(
+        4,
+        Math.hypot(tx[2] || 0, tx[3] || 0) || Math.abs(item.height || 0) || 8
+      );
       allSpans.push({
-        x: item.transform[4],
-        y: item.transform[5],
+        x: tx[4],
+        y: tx[5],
+        h: fontHeight,
         str: item.str,
       });
     }
 
     // Check if the page is two-up side-by-side (duplicated left/right Form 48 copies)
-    const leftSpans = allSpans.filter((s) => s.x < viewport.width * 0.52);
-    const rightSpans = allSpans.filter((s) => s.x >= viewport.width * 0.52);
-    const leftLines = groupSpansIntoLines(leftSpans);
-    const rightLines = groupSpansIntoLines(rightSpans);
+    const splitX = detectTwoUpSplitX(allSpans, viewport.width);
+    let spansToParse = allSpans;
+    if (splitX !== null) {
+      const leftSpans = allSpans.filter((s) => s.x < splitX);
+      const rightSpans = allSpans.filter((s) => s.x >= splitX);
+      const leftLines = groupSpansIntoLines(leftSpans);
+      const rightLines = groupSpansIntoLines(rightSpans);
 
-    const dayWithTimeRe = /^[\s|]*([1-9]|[12]\d|3[01])[.)]?(?:\s+|\|).*\d{1,2}:\d{2}/;
-    const leftDayRows = leftLines.filter((l) => dayWithTimeRe.test(l)).length;
-    const rightDayRows = rightLines.filter((l) => dayWithTimeRe.test(l)).length;
-    const isTwoUp = leftDayRows >= 3 && rightDayRows >= 3;
+      const dayWithTimeRe =
+        /^[\s|]*([1-9]|[12]\d|3[01])[.)]?(?:\s+|\|).*\d{1,2}[:.]\d{2}/;
+      const leftDayRows = leftLines.filter((l) => dayWithTimeRe.test(l)).length;
+      const rightDayRows = rightLines.filter((l) => dayWithTimeRe.test(l)).length;
+      const isTwoUp = leftDayRows >= 3 && rightDayRows >= 3;
+      if (isTwoUp) {
+        spansToParse = leftSpans;
+      }
+    }
 
-    const spansToParse = isTwoUp ? leftSpans : allSpans;
     const lines = groupSpansIntoLines(spansToParse);
     const rec = extractRecordFromLines(lines, defaultMonth, defaultYear);
-    if (rec) {
-      const normName = rec.employeeName.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      const key = normName
-        ? `${normName}_${rec.month}_${rec.year}`
-        : `page_${p}_${rec.month}_${rec.year}`;
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
+    if (!rec) continue;
+
+    const normName = normalizeRecordNameKey(rec.employeeName);
+    if (normName) {
+      const key = `${normName}_${rec.month}_${rec.year}`;
+      const existingIdx = recordIndexByKey.get(key);
+      if (existingIdx !== undefined) {
+        // Merge days if this is a multi-page continuation (days 1–15 / 16–31); ignore duplicate copy
+        mergeRecordEntries(records[existingIdx], rec);
+      } else {
+        recordIndexByKey.set(key, records.length);
         records.push(rec);
       }
+    } else if (records.length > 0) {
+      // Continuation page without repeated employee header? Merge if days don't heavily overlap
+      const prev = records[records.length - 1];
+      const prevMaxDay = prev.entries.length > 0 ? Math.max(...prev.entries.map((e) => e.day)) : 0;
+      const currMinDay = rec.entries.length > 0 ? Math.min(...rec.entries.map((e) => e.day)) : 0;
+      const looksLikeContinuation = prevMaxDay <= 18 && currMinDay >= 15 && currMinDay > prevMaxDay;
+      if (looksLikeContinuation && mergeRecordEntries(prev, rec)) {
+        continue;
+      }
+      records.push(rec);
+    } else {
+      records.push(rec);
     }
   }
 

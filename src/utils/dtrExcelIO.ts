@@ -888,7 +888,7 @@ function buildOfficialReportWorksheet(
 
     ws.mergeCells(boxTop + 1, rightStartCol, boxTop + 1, totalCols);
     const hrmoSig = ws.getCell(boxTop + 1, rightStartCol);
-    hrmoSig.value = `Date: ________          ${settings.hrmoName || '______________________'}\n                                   ${settings.hrmoTitle || 'HRMO Officials'}`;
+    hrmoSig.value = `Date: ________          ${settings.hrmoName || '______________________'}\n                                   ${settings.hrmoTitle || ''}`;
     hrmoSig.font = { name: REPORT_FONT, size: 7.5, bold: true, color: { argb: BLACK_ARGB } };
     hrmoSig.alignment = { horizontal: 'center', vertical: 'bottom', wrapText: true };
 
@@ -1029,7 +1029,7 @@ const TRANSMITTAL_FONT = 'Times New Roman';
 
 function formatSchoolDisplayLineExcel(rawName: string): string {
   const trimmed = (rawName || '').trim();
-  if (!trimmed) return 'Tinawagan National High School';
+  if (!trimmed) return '';
   const keepUpper = new Set(['NHS', 'SHS', 'ES', 'IS', 'MEM', 'CS']);
   return trimmed
     .split(/\s+/)
@@ -1044,7 +1044,7 @@ function formatSchoolDisplayLineExcel(rawName: string): string {
 function extractRegionFilipinoExcel(regionDivision: string): string {
   const match = (regionDivision || '').match(/\bREGION\s+([IVXLCDM]+|\d+)\b/i);
   if (match) return `Rehiyon ${match[1].toUpperCase()}`;
-  return 'Rehiyon V';
+  return '';
 }
 
 function applyBoxBorders(
@@ -1110,9 +1110,7 @@ function buildTransmittalWorksheet(
   ).trim();
   const regionLine = extractRegionFilipinoExcel(settings.regionDivision);
   const psdsName = (settings.psdsName || '').trim();
-  const psdsTitle = (
-    settings.psdsTitle || 'Public Schools District Supervisor'
-  ).trim();
+  const psdsTitle = (settings.psdsTitle || '').trim();
   const psdsDistrict = (
     settings.psdsDistrict || (districtValue ? `${districtValue} District` : '')
   ).trim();

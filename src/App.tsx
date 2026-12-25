@@ -321,6 +321,14 @@ export default function App() {
   const [activeWorksheetEmployeeId, setActiveWorksheetEmployeeId] = useState<string>(
     employees[0]?.id || ''
   );
+  // Always points at the latest committed or in-flight sheetsByMonth map so parallel DTR imports never overwrite each other
+  const sheetsByMonthRef = useRef<Record<string, Record<string, EmployeeMonthlySheet>>>(
+    sheetsByMonth
+  );
+  const lastSyncedMonthKeyRef = useRef<string>('');
+  const pendingSqliteSyncTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map()
+  );
   const [pdfTargetEmployeeId, setPdfTargetEmployeeId] = useState<string | null>(null);
   const [dataSetStartRow, setDataSetStartRow] = useState<number>(() => {
     const saved = loadJson<{ startRow?: number } | null>(STORAGE_DATASET_RANGE, null);
@@ -365,6 +373,7 @@ export default function App() {
   }, [dataSetStartRow, dataSetEndRow]);
 
   useEffect(() => {
+    sheetsByMonthRef.current = sheetsByMonth;
     try {
       localStorage.setItem(STORAGE_SHEETS, JSON.stringify(sheetsByMonth));
     } catch {
@@ -504,15 +513,21 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [authAuthenticated, employees, settings, dataSetStartRow, dataSetEndRow]);
 
-  // Debounced autosave of active month's DTR worksheets to SQLite
+  // Debounced autosave of active month's DTR worksheets to SQLite (only when contents change, never on mere month dropdown switches)
   useEffect(() => {
     if (!authAuthenticated || !sqliteHydratedRef.current) return;
     if (skipNextSheetsSyncRef.current) {
       skipNextSheetsSyncRef.current = false;
+      lastSyncedMonthKeyRef.current = monthKey;
+      return;
+    }
+    if (lastSyncedMonthKeyRef.current !== monthKey) {
+      lastSyncedMonthKeyRef.current = monthKey;
       return;
     }
     const timer = setTimeout(() => {
-      void syncMonthSheetsToSqlite(monthKey, activeMonthSheets)
+      const latestMonth = sheetsByMonthRef.current[monthKey] || {};
+      void syncMonthSheetsToSqlite(monthKey, latestMonth)
         .then((stats) => setDbStats(stats))
         .catch(() => {});
     }, 350);
@@ -882,33 +897,48 @@ export default function App() {
       fileName: string;
       record: ParsedDtrRecordFromApi;
     }[],
-    options?: { stayOnImport?: boolean }
+    options?: { stayOnImport?: boolean; autoSwitchPeriod?: boolean }
   ) => {
-    // Snapshot existing sheets so accidental PDF imports can also be undone
+    if (items.length === 0) return;
+
+    // Build snapshots from the latest ref (NOT stale closure state) so parallel batch imports never drop undo entries
+    const prevSnapshotMap = sheetsByMonthRef.current;
+    const undoEntriesToPush: { stackKey: string; snapshot: EmployeeMonthlySheet | undefined }[] = [];
+    for (const item of items) {
+      const targetMonth =
+        item.record.month >= 1 && item.record.month <= 12
+          ? item.record.month
+          : month;
+      const targetYear =
+        item.record.year >= 2000 && item.record.year <= 2100
+          ? item.record.year
+          : year;
+      const key = getMonthKey(targetYear, targetMonth);
+      const stackKey = `${key}::${item.employeeId}`;
+      const existingSheet = prevSnapshotMap[key]?.[item.employeeId];
+      undoEntriesToPush.push({
+        stackKey,
+        snapshot: existingSheet
+          ? (JSON.parse(JSON.stringify(existingSheet)) as EmployeeMonthlySheet)
+          : undefined,
+      });
+    }
+
     setUndoStacks((prevStacks) => {
       const nextStacks = { ...prevStacks };
-      for (const item of items) {
-        const targetMonth =
-          item.record.month >= 1 && item.record.month <= 12
-            ? item.record.month
-            : month;
-        const targetYear =
-          item.record.year >= 2000 && item.record.year <= 2100
-            ? item.record.year
-            : year;
-        const key = getMonthKey(targetYear, targetMonth);
-        const stackKey = `${key}::${item.employeeId}`;
-        const existingSheet = sheetsByMonth[key]?.[item.employeeId];
-        const snapshot = existingSheet
-          ? (JSON.parse(JSON.stringify(existingSheet)) as EmployeeMonthlySheet)
-          : undefined;
-        nextStacks[stackKey] = [...(nextStacks[stackKey] || []), snapshot].slice(-30);
+      for (const u of undoEntriesToPush) {
+        nextStacks[u.stackKey] = [...(nextStacks[u.stackKey] || []), u.snapshot].slice(-30);
       }
       return nextStacks;
     });
 
-    const nextSheets = { ...sheetsByMonth };
+    // Synchronously merge into sheetsByMonthRef so rapid back-to-back callbacks in the same tick accumulate cleanly
+    const mergedSheets: Record<string, Record<string, EmployeeMonthlySheet>> = {
+      ...sheetsByMonthRef.current,
+    };
     const touchedKeys = new Set<string>();
+    const importedAt = new Date().toISOString();
+
     for (const item of items) {
       const targetMonth =
         item.record.month >= 1 && item.record.month <= 12
@@ -920,7 +950,7 @@ export default function App() {
           : year;
       const key = getMonthKey(targetYear, targetMonth);
       touchedKeys.add(key);
-      const existingMonth = { ...(nextSheets[key] || {}) };
+      const existingMonth = { ...(mergedSheets[key] || {}) };
       const existingSheet = existingMonth[item.employeeId];
 
       // Replace previous entries completely so leftover schedule-fill times never mix with actual PDF timestamps
@@ -949,50 +979,65 @@ export default function App() {
         reasonOverride: existingSheet?.reasonOverride || '',
         divisionAction: existingSheet?.divisionAction || 'n/a',
         sourceFileName: item.fileName,
-        importedAt: new Date().toISOString(),
+        importedAt,
       };
-      nextSheets[key] = existingMonth;
+      mergedSheets[key] = existingMonth;
     }
-    setSheetsByMonth(nextSheets);
 
+    sheetsByMonthRef.current = mergedSheets;
+    setSheetsByMonth(mergedSheets);
+
+    // Coalesce SQLite writes per month key so parallel imports always persist the latest merged map
     if (authAuthenticated && sqliteHydratedRef.current) {
       for (const key of touchedKeys) {
-        void syncMonthSheetsToSqlite(key, nextSheets[key] || {})
-          .then((stats) => setDbStats(stats))
-          .catch(() => {});
+        const existingTimer = pendingSqliteSyncTimersRef.current.get(key);
+        if (existingTimer) clearTimeout(existingTimer);
+        const timer = setTimeout(() => {
+          pendingSqliteSyncTimersRef.current.delete(key);
+          const latestMonth = sheetsByMonthRef.current[key] || {};
+          void syncMonthSheetsToSqlite(key, latestMonth)
+            .then((stats) => setDbStats(stats))
+            .catch(() => {});
+        }, 250);
+        pendingSqliteSyncTimersRef.current.set(key, timer);
       }
     }
 
-    // Auto-select Month and Year based on the uploaded DTR(s) (most common period for multi-file batches)
-    const periodCounts = new Map<string, { m: number; y: number; count: number }>();
-    for (const item of items) {
-      const m =
-        item.record.month >= 1 && item.record.month <= 12
-          ? item.record.month
-          : month;
-      const y =
-        item.record.year >= 2000 && item.record.year <= 2100
-          ? item.record.year
-          : year;
-      const key = `${y}-${m}`;
-      const existing = periodCounts.get(key);
-      if (existing) existing.count += 1;
-      else periodCounts.set(key, { m, y, count: 1 });
-    }
+    // Auto-select Month and Year only when allowed (prevents a single unusual file from yanking a batch import off the current period)
+    const shouldAutoSwitch = options?.autoSwitchPeriod !== false;
     let detectedMonth = month;
     let detectedYear = year;
-    let bestCount = -1;
-    for (const entry of periodCounts.values()) {
-      if (entry.count > bestCount) {
-        bestCount = entry.count;
-        detectedMonth = entry.m;
-        detectedYear = entry.y;
+    let periodChanged = false;
+
+    if (shouldAutoSwitch) {
+      const periodCounts = new Map<string, { m: number; y: number; count: number }>();
+      for (const item of items) {
+        const m =
+          item.record.month >= 1 && item.record.month <= 12
+            ? item.record.month
+            : month;
+        const y =
+          item.record.year >= 2000 && item.record.year <= 2100
+            ? item.record.year
+            : year;
+        const key = `${y}-${m}`;
+        const existing = periodCounts.get(key);
+        if (existing) existing.count += 1;
+        else periodCounts.set(key, { m, y, count: 1 });
       }
-    }
-    const periodChanged = detectedMonth !== month || detectedYear !== year;
-    if (periodChanged) {
-      setMonth(detectedMonth);
-      setYear(detectedYear);
+      let bestCount = -1;
+      for (const entry of periodCounts.values()) {
+        if (entry.count > bestCount) {
+          bestCount = entry.count;
+          detectedMonth = entry.m;
+          detectedYear = entry.y;
+        }
+      }
+      periodChanged = detectedMonth !== month || detectedYear !== year;
+      if (periodChanged) {
+        setMonth(detectedMonth);
+        setYear(detectedYear);
+      }
     }
 
     const periodPrefix = periodChanged
@@ -1019,7 +1064,7 @@ export default function App() {
 
   const pushUndoSnapshot = (employeeId: string, targetMonthKey = monthKey) => {
     const stackKey = `${targetMonthKey}::${employeeId}`;
-    const existingSheet = sheetsByMonth[targetMonthKey]?.[employeeId];
+    const existingSheet = sheetsByMonthRef.current[targetMonthKey]?.[employeeId];
     const snapshot = existingSheet
       ? (JSON.parse(JSON.stringify(existingSheet)) as EmployeeMonthlySheet)
       : undefined;
@@ -1734,6 +1779,7 @@ export default function App() {
                 settings={settings}
                 month={month}
                 year={year}
+                effectiveOnline={effectiveOnline}
                 onSelectEmployee={setActiveWorksheetEmployeeId}
                 onUpdateDayEntry={handleUpdateDayEntry}
                 onUpdateReason={handleUpdateReason}

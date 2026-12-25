@@ -469,7 +469,7 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
                     maxLength={SCHOOL_NAME_MAX_LENGTH}
                     value={schoolNameInput}
                     onChange={(e) => setSchoolNameInput(e.target.value)}
-                    placeholder="e.g., Tinawagan National High School"
+                    placeholder="Enter school name"
                     className="mt-1 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:outline-none"
                   />
                 </div>

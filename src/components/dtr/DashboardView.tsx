@@ -75,7 +75,7 @@ interface DashboardViewProps {
       fileName: string;
       record: ParsedDtrRecordFromApi;
     }[],
-    options?: { stayOnImport?: boolean }
+    options?: { stayOnImport?: boolean; autoSwitchPeriod?: boolean }
   ) => void;
   onClearAllLogs: () => void;
   onClearRoster: () => void;
@@ -330,7 +330,10 @@ export function DashboardView({
           }
           if (itemsForFile.length > 0) {
             appliedCount += itemsForFile.length;
-            onApplyParsedDtrs(itemsForFile, { stayOnImport: true });
+            onApplyParsedDtrs(itemsForFile, {
+              stayOnImport: true,
+              autoSwitchPeriod: uniqueFiles.length === 1 && result.records.length === 1,
+            });
           }
         },
       });
@@ -349,7 +352,8 @@ export function DashboardView({
         setUploadModalSummary({
           type: 'warning',
           headline: msg,
-          detail: 'Matched DTRs were saved. Review the skipped items below.',
+          detail:
+            'Matched DTRs were saved. For unmatched files, open Import PDF DTRs to assign them manually from the dropdown.',
           skipped,
         });
       } else {
@@ -360,7 +364,8 @@ export function DashboardView({
         setUploadModalSummary({
           type: 'error',
           headline: msg,
-          detail: 'Verify that employee names or numbers match your DataSet roster.',
+          detail:
+            'Open Import PDF DTRs to manually assign unmatched files using the employee dropdown, or verify your DataSet roster.',
           skipped,
         });
       }
