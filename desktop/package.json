@@ -1,6 +1,6 @@
 {
   "name": "payroll-reports-generator-desktop",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Standalone Windows desktop installer for Payroll Reports Generator (DTR, Form 7, MPWRS & Transmittal)",
   "author": "Sir El Interino",

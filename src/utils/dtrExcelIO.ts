@@ -1651,3 +1651,183 @@ export function exportBothTransmittalsExcel(
     triggerExcelDownload(buffer, `Transmittal_JHS_SHS_${safeMonth}.xlsx`);
   })();
 }
+
+/**
+ * Generates and downloads a clean, ready-to-fill Employees DataSet Template.xlsx
+ * completely offline (starting employee entries at Row 5 -> DataSet!A5:A).
+ */
+export async function exportDataSetTemplateExcel(): Promise<void> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Payroll Reports Generator';
+  wb.created = new Date();
+
+  const ws = wb.addWorksheet('DataSet', {
+    views: [{ state: 'frozen', xSplit: 1, ySplit: 4, showGridLines: true }],
+  });
+  applyFolioLandscapeSetup(ws, false);
+
+  ws.columns = [
+    { width: 28 }, // A: NAME
+    { width: 13 }, // B: Emp. No.
+    { width: 20 }, // C: Position Title
+    { width: 11 }, // D: Dept.
+    { width: 18 }, // E: Basic Monthly Salary
+    { width: 14 }, // F: DOB
+    { width: 26 }, // G: Email Address
+    ...Array.from({ length: 20 }, () => ({ width: 10.5 })), // H..AA: Mon-Fri AM/PM
+    { width: 16 }, // AB: Category
+    { width: 11 }, // AC: Gender
+    { width: 14 }, // AD: Civil Status
+    { width: 12 }, // AE: Solo Parent
+    { width: 14 }, // AF: Schedule Type
+  ];
+
+  // Row 1: Beginner-friendly title banner
+  const titleRow = ws.addRow([
+    'EMPLOYEES DATASET TEMPLATE — Type your school staff starting at Row 5, save this file, then upload it in Step 01 (DataSet).',
+  ]);
+  ws.mergeCells(1, 1, 1, 32);
+  titleRow.height = 26;
+  titleRow.font = { name: REPORT_FONT, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+  titleRow.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+  for (let c = 1; c <= 32; c++) {
+    titleRow.getCell(c).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF115E59' },
+    };
+  }
+
+  // Row 2: Helpful column examples
+  const hintRow = ws.addRow([
+    'LAST, FIRST M.',
+    '7-digit ID',
+    'e.g., Teacher I',
+    'JHS / SHS / NTP',
+    'Numbers only',
+    'YYYY-MM-DD',
+    'name@deped.gov.ph',
+    'Enter work times like 7:00 AM, 11:15 AM, 12:15 PM, 4:15 PM (or type FLEX for Flextime)',
+    '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
+    'Teaching / Non-Teaching',
+    'Male / Female',
+    'Single / Married / ...',
+    'Yes / No',
+    'Fixed / Flextime',
+  ]);
+  ws.mergeCells(2, 8, 2, 27);
+  hintRow.height = 20;
+  hintRow.font = { name: REPORT_FONT, size: 8.5, italic: true, color: { argb: 'FF475569' } };
+  hintRow.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  for (let c = 1; c <= 32; c++) {
+    hintRow.getCell(c).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFF1F5F9' },
+    };
+  }
+
+  // Row 3 & Row 4: Official DataSet Headers
+  const hdr1 = ws.addRow([
+    'NAME',
+    'Emp. No.',
+    'Position Title',
+    'Dept.',
+    'Basic Monthly Salary',
+    'DOB',
+    'Email Address',
+    'Monday', '', '', '',
+    'Tuesday', '', '', '',
+    'Wednesday', '', '', '',
+    'Thursday', '', '', '',
+    'Friday', '', '', '',
+    'Category',
+    'Gender',
+    'Civil Status',
+    'Solo Parent',
+    'Schedule Type',
+  ]);
+  const hdr2 = ws.addRow([
+    '', '', '', '', '', '', '',
+    'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
+    'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
+    'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
+    'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
+    'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
+    '', '', '', '', '',
+  ]);
+
+  hdr1.height = 20;
+  hdr2.height = 18;
+  hdr1.font = { name: REPORT_FONT, size: 9, bold: true, color: { argb: HEADER_BLUE_ARGB } };
+  hdr2.font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: HEADER_BLUE_ARGB } };
+  hdr1.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  hdr2.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+
+  // Merge non-weekday single headers vertically across rows 3-4
+  for (const c of [1, 2, 3, 4, 5, 6, 7, 28, 29, 30, 31, 32]) {
+    ws.mergeCells(3, c, 4, c);
+  }
+  // Merge weekday headers horizontally across 4 columns each in row 3
+  for (let d = 0; d < 5; d++) {
+    ws.mergeCells(3, 8 + d * 4, 3, 11 + d * 4);
+  }
+
+  for (let r = 3; r <= 4; r++) {
+    for (let c = 1; c <= 32; c++) {
+      ws.getCell(r, c).fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFE2E8F0' },
+      };
+    }
+  }
+
+  // Rows 5..54: Clean ready-to-fill employee entry rows
+  const totalTemplateRows = 50;
+  for (let i = 0; i < totalTemplateRows; i++) {
+    const row = ws.addRow(new Array(32).fill(''));
+    row.height = 20;
+    row.font = { name: REPORT_FONT, size: 9.5, color: { argb: BLACK_ARGB } };
+    row.alignment = { vertical: 'middle' };
+    row.getCell(2).numFmt = '@'; // Preserve leading zeros in Emp No.
+    row.getCell(5).numFmt = '#,##0.00';
+    row.getCell(6).numFmt = '@'; // Preserve YYYY-MM-DD text
+
+    row.getCell(4).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ['"JHS,SHS,NTP"'],
+    };
+    row.getCell(28).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ['"Teaching,Non-Teaching"'],
+    };
+    row.getCell(29).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ['"Male,Female"'],
+    };
+    row.getCell(30).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ['"Single,Married,Widowed,Separated"'],
+    };
+    row.getCell(31).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ['"Yes,No"'],
+    };
+    row.getCell(32).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: ['"Fixed,Flextime"'],
+    };
+  }
+
+  applyThinGridBorders(ws, 3, 4 + totalTemplateRows, 1, 32);
+
+  const buffer = await wb.xlsx.writeBuffer();
+  triggerExcelDownload(buffer, 'Employees DataSet Template.xlsx');
+}

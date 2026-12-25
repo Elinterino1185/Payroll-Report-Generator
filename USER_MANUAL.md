@@ -1,127 +1,114 @@
-# Payroll Reports Generator — User Manual
+# Payroll Report Generator User Guide
 
-**DepEd DTR, Form 7, MPWRS & Transmittal Software**
+**Easy Step-by-Step Guide for Schools (Beginner to Average Users)**
 
-This manual covers every module in **Payroll Reports Generator** (Web & Windows Desktop App) — from loading your employee roster and importing Form 48 / biometric DTR PDFs to computing deductions, assigning CSC leaves, generating Form 7 / MPWRS / Transmittals, dispatching Gmail DTR emails, and backing up your SQLite `.db` database.
-
----
-
-## Standard Monthly Workflow
-
-1. **Load Roster (`DataSet`)** — Import your DepEd `DataSet` Excel workbook or manage individual staff profiles and Mon–Fri schedules.
-2. **Import DTRs (`Import PDF DTRs`)** — Drag and drop Form 48 / biometric PDFs (works offline for text PDFs) or scanned DTR images (Online Mode).
-3. **Verify Worksheets & Leaves (`Employee Worksheets`)** — Review red late/undertime indicators, apply eligible CSC leaves / OB / CTO, and verify monthly holidays.
-4. **Export & Save (`Form 7`, `MPWRS`, `Transmittal`, `Report History`)** — Finalize Cause/Division Action or Personnel Movement Notes, export official `.xlsx` files, and back up your `.db` file.
+Welcome! This guide walks you through everything in **Payroll Reports Generator** using simple everyday steps—from downloading your blank Excel staff list and uploading DTR PDFs, to checking lates and leaves, exporting Form 7 / MPWRS / Transmittals, emailing DTRs, and saving backups.
 
 ---
 
-## Chapter 01 — Getting Started & Workspace Navigation
+## Your 4 Simple Steps Every Month
 
-### First-Time Administrator Setup
-- On first launch, create your Administrator **Username** and **Password** (at least 8 characters) and configure **2 Security Recovery Questions**.
-- If you forget your password later, click **Forgot Password** on the login screen to reset it offline using your 2 security answers.
-
-### Top Header Bar & Sidebar Controls
-- **Download Template (`Employees DataSet Template.xlsx`)**: Located in the center of the top header bar; opens the DepEd SharePoint template directly in your browser.
-- **Month / Year Selector**: Found on the Dashboard. Changing periods isolates attendance logs for that month while preserving your roster, schedules, and school settings.
-- **Top-Right Quick Actions**:
-  - **Save History / Update History**: Saves a frozen snapshot of the current payroll period.
-  - **Import DTRs**: Jumps directly to bulk DTR upload.
-  - **Export Excel**: Generates the full multi-sheet DepEd workbook (`.xlsx`).
-- **Sidebar Mode Toggles**:
-  - **Offline / Online**: Keep **Offline Mode** active during daily preparation. Toggle **Online Mode** when emailing DTRs via Gmail, scanning photo/image DTRs, or checking software updates.
-  - **Day / Dusk**: Switches between light and dark workspace themes.
+1. **Add Your Staff List (`DataSet`)** — Download the blank Excel template, fill in your school’s teachers and staff, and upload it into the app.
+2. **Upload DTR PDFs (`Import PDF DTRs`)** — Drop in your Form 48 or biometric PDF files all at once.
+3. **Check Lates & Leaves (`Employee Worksheets`)** — Fix any red late/undertime alerts and apply approved leaves, OB, or CTO.
+4. **Save & Export Excel (`Form 7`, `MPWRS`, `Transmittal`)** — Download your official Excel reports and keep a backup copy.
 
 ---
 
-## Chapter 02 — Preparing & Uploading the Employee DataSet
+## Chapter 01 — First-Time Setup & Getting Around
 
-### Uploading Your Workbook
-- Supports `.xlsx`, `.xlsm`, `.xls`, and `.csv` workbooks.
-- Default range starts at **`DataSet!A5:A`**; adjust the Start Row or End Row inside **DataSet** if your roster layout differs.
-- Core fields: **Name** (`LAST, FIRST M.`), **Emp No.**, **Position Title**, **Department** (`JHS`, `SHS`, or `NTP`), **Payroll Group** (`JHS` or `SHS`), **Basic Monthly Salary**, **PERA/ACA**, **Email**, and **Mon–Fri Schedules**.
+### Your First 3 Steps After Opening the App
+- **Step 1 — Create your sign-in account**: Type a username you will remember and a password with at least 8 letters or numbers. Pick 2 security questions and write down your answers just in case you forget your password later.
+- **Step 2 — Add your school details**: Once signed in, click **School Settings** in the left menu. Type your **School Name**, **Station Code**, **Region & Division**, and upload your school logo.
+- **Step 3 — If you ever forget your password**: On the sign-in screen, click **Forgot password?** and answer your 2 security questions to make a new password—no internet needed.
 
-### Fixed vs. Full Flextime Schedules
-- **Fixed Schedule**: Uses exact Mon–Fri AM IN, AM OUT, PM IN, and PM OUT times.
-- **Full Flextime (7:00–9:00 AM / 4:00–6:00 PM)**:
-  - Arrivals between 7:00 AM and 9:00 AM incur zero tardiness.
-  - Required afternoon departure shifts dynamically based on arrival (`AM IN + 9 hours` including 1-hour lunch, within the 4:00–6:00 PM band).
-
-### CSC Leave Profiles
-Assign **Personnel Category** (`Teaching` vs. `Non-Teaching`), **Gender**, **Civil Status**, and **Solo Parent** status per employee. Worksheets automatically filter eligible CSC leave types accordingly (e.g., PVP/VSC for teaching vs. VL/SL/SPL/FL for non-teaching, Paternity Leave for married males, Maternity/VAWC/SLBW for females).
+### Finding Buttons in the Top Bar & Left Menu
+- **`Employees DataSet Template.xlsx` (top middle button)**: Click this anytime to download a blank Excel roster template straight to your Downloads folder—no OneDrive or email sign-in needed.
+- **Month & Year picker (on the Dashboard)**: Pick the month and year you are working on. Each month keeps its own DTR records separate.
+- **Offline / Online switch (bottom-left)**: Keep it on **Offline Mode** during normal DTR work. Switch to **Online Mode** only when emailing DTRs, reading camera photos of DTRs, or checking for app updates.
+- **Day / Dusk switch (bottom-left)**: Switches between a bright light background (**Day**) and a softer dark background (**Dusk**) if your eyes get tired.
 
 ---
 
-## Chapter 03 — Importing Form 48 & Biometric DTR Files
+## Chapter 02 — Adding Your Teachers & Staff (DataSet)
 
-- **Text-Based PDFs (100% Offline)**: Processed directly on your computer without internet access.
-- **Two-Up Form 48 PDFs**: Automatically reads the **left DTR copy** when two copies appear side-by-side so afternoon punches are preserved.
-- **Scanned Image PDFs / Photos (`PNG`, `JPG`, `WebP`)**: Switch to **Online Mode** to scan non-text images using server OCR.
-- **Matching & Staging**: Matched employees display `Exact`, `Surname`, or `Emp No.` confidence badges. Unmatched PDFs can be manually assigned to a staff member or disregarded before clicking **Apply Imported DTRs**.
+### How to Prepare and Upload Your Staff List
+1. Click **`Employees DataSet Template.xlsx`** at the top of the screen and open it in Excel.
+2. Type your employees starting at **Row 5**: Name (`LAST, FIRST M.`), Employee Number, Position (e.g., `Teacher I`), Department (`JHS`, `SHS`, or `NTP`), Basic Monthly Salary, Birthday, Email, and Monday–Friday work hours. Save the Excel file.
+3. Go to **Dashboard (Step 01)** or **DataSet** and drop your saved Excel file into the upload box.
 
----
-
-## Chapter 04 — Editing Employee Worksheets & CSC Leaves
-
-- Click any staff row on the Dashboard or open **Employee Worksheets** to inspect daily punches.
-- **Red Timestamps** indicate late arrival or early departure vs. the employee's schedule.
-- **Toolbar Actions**:
-  - **Fill from Schedule**: Populates blank weekdays using the employee's Mon–Fri schedule.
-  - **Undo**: Reverts individual edits step-by-step.
-  - **Clear Worksheet**: Resets entries for the active month and employee.
-- **Day Types & CSC Leaves**: Mark dates as Present, Rest Day, Holiday, **OB** (Official Business), **CTO** (Compensatory Time Off), Absent, Half-Day, or select eligible paid CSC leaves (VL, SL, FL, SPL, Wellness Leave, Solo Parent Leave, Maternity, Paternity, SLBW, VAWC, Calamity Leave).
+### Work Schedules & Leave Options Made Simple
+- **Regular (Fixed) Schedule**: Used for staff who follow exact start and end times (for example, `7:00 AM` to `4:15 PM`). Arriving after their start time counts as late.
+- **Flextime Schedule (`7:00–9:00 AM` arrival)**: Staff on Flextime can arrive anytime from 7:00 AM to 9:00 AM with zero late. Their required time-out automatically shifts to 9 hours after arrival (for example, in at 8:15 AM means out at 5:15 PM).
+- **Teaching vs. Non-Teaching & Personal Info**: Setting Teaching vs. Non-Teaching (plus Gender, Civil Status, and Solo Parent) helps the app show only the CSC leave types each person is allowed to take.
 
 ---
 
-## Chapter 05 — Attendance Computation & Deduction Rules
+## Chapter 03 — Loading Form 48 & Biometric DTR PDFs
 
-- **DepEd Standard**: `480 minutes (8 hours) = 1 full day (1/00/00)` in **`D/HH/MM`** format; default `22 working days/month`.
-- **Salary Deduction Estimate**:
-  `Estimated Deduction = (Basic Monthly Salary / Working Days per Month) × (Total Deductible Minutes / Minutes per Full Day)`
-- **Customizable Rules (`School Settings → Rules & Holidays`)**: Configure Working Days/Month, Minutes per Full Day, Late Grace Period (minutes), Half-Day Absence Rule (`Exact scheduled AM/PM mins` vs. `Fixed 4 hours`), Weekend Rest Day handling, and specific **Holidays & Class Suspensions** per month.
-
----
-
-## Chapter 06 — Form 7, MPWRS & Transmittals
-
-- **Separate Group Reports**: **JHS Form 7**, **SHS Form 7**, **JHS-MPWRS**, **SHS-MPWRS**, **JHS Transmittal**, and **SHS Transmittal**.
-- **Form 7 Format**: Splits **Absences & Paid Leaves (`A`)** from **Tardiness & Undertime (`T/U`)**, formatted cleanly with day numbers only.
-- **Inline Annotations**: Edit **Cause** and **Division Action** inline, or add a **Personnel Status / Movement Note** (Transferred, Deployed Out/In, Promoted, Reassigned, Resigned, Retired, Deceased) with merged-column formatting.
-- **Excel Exports**: Export individual sheets (with optional **Hide "NONE"** toggle), the **Form 7 & MPWRS** pair, or the **Full Workbook** (`.xlsx`). Every export auto-saves a snapshot to **Report History**.
+- **Digital DTR PDFs (Works Without Internet)**: Open **Import PDF DTRs** and drag one or many Form 48 / biometric PDFs into the box. If a page shows 2 DTR copies side by side, the app automatically reads the left copy cleanly.
+- **Check Matched Names & Apply**: The app matches each PDF to the right employee. If any file says *Unmatched*, pick the right name from the dropdown next to it, then click **Apply Imported DTRs**.
+- **Scanned PDFs or Camera Photos (`PNG`, `JPG`, `WebP`)**: If your DTR is a picture or a paper scan where text cannot be highlighted, switch the bottom-left toggle to **Online Mode** so the app can read the numbers from the image.
 
 ---
 
-## Chapter 07 — Emailing Individual DTRs via Gmail
+## Chapter 04 — Checking Daily Times, Lates & Leaves
 
-1. Confirm employee email addresses are listed in **DataSet**.
-2. Switch the sidebar Internet toggle to **Online Mode**.
-3. On the **Dashboard**, click **Email DTRs**, connect your Gmail / DepEd Google account, review recipients, and send individual DTR summaries in one batch.
-
----
-
-## Chapter 08 — Report History & SQLite Database (`.db`) Backups
-
-- **Report History**: Manually save monthly snapshots via **Save History**, or restore/duplicate/update any saved period without losing current drafts.
-- **SQLite Persistence (`payroll-reports.db`)**: All rosters, worksheets, settings, and snapshots automatically save to disk.
-- **Portable Backup & Restore (`School Settings → Advanced`)**:
-  - Click **Download Database (`.db`)** to save a single portable backup file.
-  - Click **Restore Database (`.db`)** on any computer running the software to restore all school records immediately.
+- Click any employee on the **Dashboard** or open **Employee Worksheets** to inspect their monthly sheet.
+- **Red times** show late arrivals or early departures compared to the employee's schedule.
+- Click directly inside any **AM IN**, **AM OUT**, **PM IN**, or **PM OUT** box to fix a typo or missing punch.
+- **Shortcut buttons**: **Fill from Schedule** fills blank weekdays with normal hours; **Undo** steps back one change; **Clear Worksheet** resets that employee’s month.
+- **Marking Leaves, OB & CTO**: Use the **Type** dropdown on any date for Rest Day, Holiday, **OB** (Official Business), **CTO** (Compensatory Time Off), Half-Day, or Absent, or pick an approved paid leave under **CSC Eligible Leaves**.
 
 ---
 
-## Chapter 09 — School Settings & Desktop Software Updates
+## Chapter 05 — How Lates, Absences & Deductions Are Computed
 
-**School Settings** is organized into five tabs:
-1. **School Profile**: Official School Logo (PNG/JPG/WebP up to 5 MB), School Name, Station Code, Region & Division, Default PERA/ACA.
-2. **Rules & Holidays**: Deduction parameters and monthly non-working / suspension dates.
-3. **Signatories**: Prepared By, Certified Correct By, Approved By, HRMO, District Name, and PSDS Transmittal details.
-4. **Security**: Change Administrator Password and update Security Recovery Questions.
-5. **Advanced**: Standalone mode status, **Offline / Online Mode** switch, **Check for Updates** (with **Restart & Install** for Windows desktop v1.0.1+), and **SQLite Database Backup/Restore**.
+- **What `D/HH/MM` means**: DepEd Form 7 counts total lates, undertime, and absences as **Days / Hours / Minutes**. Every 8 hours (`480 minutes`) equals 1 full day (`1/00/00`).
+- **Estimated Salary Deduction**: The app divides Basic Monthly Salary by 22 working days to get the daily rate, then multiplies by the deductible days/hours/minutes.
+- **Holidays & School Rules (`School Settings → Rules & Holidays`)**: Add holidays or typhoon/class suspensions for the month so blank lines on those dates are never marked absent, and customize your late grace period or half-day rule anytime.
 
 ---
 
-## Chapter 10 — Troubleshooting & FAQ
+## Chapter 06 — Creating Form 7, MPWRS & Transmittal Excel Files
 
-- **Text PDF vs. Scanned PDF**: Text-based Form 48 PDFs always import offline; image scans or photos require **Online Mode** and a configured server Gemini API key.
-- **Upgrading Desktop Versions**: Installing a newer Setup `.exe` or applying an in-app update upgrades program files only—your `payroll-reports.db` database and admin account remain intact.
-- **Unmatched DTR Files**: Check surname spelling in **DataSet**, or manually match the employee in the **Import PDF DTRs** staging card.
+- Use the left menu to check **JHS Form 7**, **SHS Form 7**, **JHS-MPWRS**, **SHS-MPWRS**, **JHS Transmittal**, and **SHS Transmittal**.
+- Click directly inside **Cause** or **Division Action** cells to add remarks (or add status notes like Transferred, Resigned, Retired, or Promoted).
+- Turn on **Hide "NONE"** on MPWRS if you only want to show staff with absences, lates, or notes.
+- Click **Export Excel** inside any report for that single sheet, or click the green **Export Excel** button at the top-right to download everything in one Excel workbook (automatically saving a copy to **Report History**).
+
+---
+
+## Chapter 07 — Sending DTR Copies to Staff via Gmail
+
+1. Make sure each employee’s email address is filled in under **DataSet**.
+2. Switch the bottom-left toggle to **Online Mode**.
+3. On the **Dashboard**, click **Email DTRs**, sign in with your school or DepEd Google account, review the list, and click **Send**.
+
+---
+
+## Chapter 08 — Saving Monthly History & Backing Up Your Files
+
+- **Report History**: Click **Save History** at the top-right when a month is finished. Reopening a saved report later automatically backs up your unsaved work first.
+- **Backup to a Flash Drive or New Computer (`School Settings → Advanced`)**:
+  - Click **Download Database (`.db`)** to save one single backup file containing all your staff, DTRs, settings, and history.
+  - Click **Restore Database (`.db`)** on another PC running the software to bring all your school records back immediately.
+
+---
+
+## Chapter 09 — School Settings & Updating the Software
+
+- **School Profile**: Set your School Seal/Logo, School Name, Station Code, Region & Division, and default PERA/ACA.
+- **Rules & Holidays**: Manage holidays, suspensions, grace period, and half-day computation rules.
+- **Signatories**: Enter Prepared By, Certified Correct By, Approved By, HRMO, District, and PSDS names.
+- **Security & Advanced**: Update your password/security questions, download backups, or click **Check for Updates** (in **Online Mode**) to download newer desktop versions and click **Restart & Install**—your saved school records remain safe.
+
+---
+
+## Chapter 10 — Quick Answers When Something Looks Wrong
+
+- **A scanned PDF or photo did not read offline**: Digital PDFs work offline; camera photos and scanned paper PDFs need **Online Mode** turned on at the bottom-left.
+- **A DTR PDF says "Unmatched"**: Check the spelling of the last name in **DataSet**, or simply choose the employee manually from the dropdown box before clicking **Apply**.
+- **Windows shows "Windows protected your PC" during install**: Click **More info**, then click **Run anyway** to install normally.
+- **Installing asks for a Serial Number**: Connect to the internet before running the Windows installer and enter an active Serial Number (`PRG-XXXX-XXXX-XXXX`) provided by the software owner. Each key works one time unless reactivated.
+- **Clear school details to start fresh**: Click **Reset to School Defaults** in **School Settings** to clear school headers, signatories, and holidays back to blank without erasing DTR entries.

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 export type ConnectionMode = 'offline' | 'online';
 
 const STORAGE_CONNECTION_MODE = 'payroll_reports_connection_mode_v1';
-export const APP_VERSION = '1.0.1';
+export const APP_VERSION = '1.0.2';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;

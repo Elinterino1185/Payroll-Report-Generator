@@ -1,0 +1,160 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isValidSerialId(id) {
+      return id is string
+        && id.size() == 18
+        && id.matches('^PRG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$');
+    }
+    function isValidAdminId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'lino.interino3rd@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidSerialKey(data) {
+      return data.keys().hasAll([
+          'code',
+          'status',
+          'note',
+          'usedMachine',
+          'activationCount',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code',
+          'status',
+          'note',
+          'usedMachine',
+          'activationCount',
+          'createdBy',
+          'createdAt',
+          'updatedAt',
+          'usedAt'
+        ])
+        && data.code is string
+        && data.code.size() == 18
+        && data.code.matches('^PRG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$')
+        && data.status is string
+        && data.status in ['available', 'used', 'revoked']
+        && data.note is string
+        && data.note.size() <= 120
+        && data.usedMachine is string
+        && data.usedMachine.size() <= 80
+        && data.activationCount is int
+        && data.activationCount >= 0
+        && data.activationCount <= 10000
+        && data.createdBy is string
+        && data.createdBy.size() >= 1
+        && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('usedAt' in data) || data.usedAt == null || data.usedAt is timestamp);
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['role', 'createdAt'])
+        && data.keys().hasOnly(['role', 'createdAt'])
+        && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    function isOneTimeInstallerActivation(serialId) {
+      return existing().status == 'available'
+        && incoming().status == 'used'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'usedMachine',
+          'activationCount',
+          'usedAt',
+          'updatedAt'
+        ])
+        && incoming().code == serialId
+        && incoming().code == existing().code
+        && incoming().note == existing().note
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().activationCount == existing().activationCount + 1
+        && incoming().usedMachine.size() >= 1
+        && incoming().usedAt == request.time
+        && incoming().updatedAt == request.time;
+    }
+
+    // Collection: /serial_keys/{serialId}
+    match /serial_keys/{serialId} {
+      allow get: if isValidSerialId(serialId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidSerialId(serialId)
+        && isValidSerialKey(incoming())
+        && incoming().code == serialId
+        && incoming().status == 'available'
+        && incoming().activationCount == 0
+        && incoming().usedMachine == ''
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('usedAt' in incoming()) || incoming().usedAt == null);
+
+      allow update: if isValidSerialId(serialId)
+        && isValidSerialKey(incoming())
+        && (
+          (
+            isAdmin()
+            && incoming().code == existing().code
+            && incoming().createdBy == existing().createdBy
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'note',
+              'usedMachine',
+              'updatedAt'
+            ])
+          )
+          || isOneTimeInstallerActivation(serialId)
+        );
+
+      allow delete: if isAdmin() && isValidSerialId(serialId);
+    }
+
+    // Collection: /admins/{adminId}
+    match /admins/{adminId} {
+      allow get: if isAdmin() && isValidAdminId(adminId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidAdminId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidAdminId(adminId);
+    }
+  }
+}

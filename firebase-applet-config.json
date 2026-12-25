@@ -3,6 +3,7 @@
   "appId": "1:685519428208:web:8da7bd60d4391f56b7f2b5",
   "apiKey": "AIzaSyBz_9LdpNDGEfF40vAZe6SXaOeNff7HSRk",
   "authDomain": "manifest-classifier-43zd3.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-payrollgenerator-fb7b3d3a-78b7-4a12-8fc9-a873f27e2b65",
   "storageBucket": "manifest-classifier-43zd3.firebasestorage.app",
   "messagingSenderId": "685519428208",
   "measurementId": "",

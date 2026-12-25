@@ -46,6 +46,7 @@ import {
 } from './utils/dtrEngine';
 import {
   exportBothTransmittalsExcel,
+  exportDataSetTemplateExcel,
   exportDepEdWorkbook,
   exportForm7AndMpwrsExcel,
   exportSingleReportExcel,
@@ -62,6 +63,7 @@ import { HistoryView } from './components/dtr/HistoryView';
 import { SettingsView } from './components/dtr/SettingsView';
 import { UserManualView } from './components/dtr/UserManualView';
 import { AdminLoginView } from './components/dtr/AdminLoginView';
+import { LicensePortalModal } from './components/dtr/LicensePortalModal';
 import {
   UploadModalSummary,
   UploadProgressModal,
@@ -193,6 +195,26 @@ export default function App() {
   const [adminUsername, setAdminUsername] = useState('');
   const [adminConfiguredViaEnv, setAdminConfiguredViaEnv] = useState(false);
   const [hasSecurityQuestions, setHasSecurityQuestions] = useState(false);
+  const [licensePortalOpen, setLicensePortalOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return (
+      params.get('owner') === 'keys' ||
+      params.get('portal') === 'licenses' ||
+      window.location.hash === '#owner-keys'
+    );
+  });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setLicensePortalOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Standalone desktop / PWA & Offline/Online connectivity mode
   const {
@@ -1262,24 +1284,30 @@ export default function App() {
 
   if (!authAuthenticated) {
     return (
-      <AdminLoginView
-        settings={settings}
-        needsSetup={authNeedsSetup}
-        configuredViaEnv={adminConfiguredViaEnv}
-        theme={theme}
-        onChangeTheme={setTheme}
-        onAuthenticated={({
-          username,
-          configuredViaEnv,
-          hasSecurityQuestions: hasSQ,
-        }) => {
-          setAdminUsername(username);
-          setAdminConfiguredViaEnv(configuredViaEnv);
-          setHasSecurityQuestions(hasSQ);
-          setAuthNeedsSetup(false);
-          setAuthAuthenticated(true);
-        }}
-      />
+      <>
+        <AdminLoginView
+          settings={settings}
+          needsSetup={authNeedsSetup}
+          configuredViaEnv={adminConfiguredViaEnv}
+          theme={theme}
+          onChangeTheme={setTheme}
+          onAuthenticated={({
+            username,
+            configuredViaEnv,
+            hasSecurityQuestions: hasSQ,
+          }) => {
+            setAdminUsername(username);
+            setAdminConfiguredViaEnv(configuredViaEnv);
+            setHasSecurityQuestions(hasSQ);
+            setAuthNeedsSetup(false);
+            setAuthAuthenticated(true);
+          }}
+        />
+        <LicensePortalModal
+          open={licensePortalOpen}
+          onClose={() => setLicensePortalOpen(false)}
+        />
+      </>
     );
   }
 
@@ -1570,18 +1598,25 @@ export default function App() {
           </div>
 
           <div className="flex flex-1 justify-center px-1 min-w-0">
-            <a
-              href="https://depedph-my.sharepoint.com/personal/lino_interino_deped_gov_ph/Documents/Employees%20DataSet%20Template.xlsx?web=1"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Download Employees DataSet Template.xlsx"
+            <button
+              type="button"
+              onClick={() => {
+                void exportDataSetTemplateExcel()
+                  .then(() => {
+                    showToast('Downloaded Employees DataSet Template.xlsx');
+                  })
+                  .catch(() => {
+                    showToast('Unable to generate the DataSet template right now.');
+                  });
+              }}
+              title="Download Employees DataSet Template.xlsx directly to your computer"
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs font-medium text-[var(--app-ink-secondary)] transition-colors hover:border-teal-600/50 hover:text-[var(--app-ink)] whitespace-nowrap"
             >
               <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
               <span className="hidden xl:inline">Employees DataSet Template.xlsx</span>
               <span className="hidden sm:inline xl:hidden">DataSet Template</span>
               <Download className="h-3 w-3 shrink-0 opacity-75" />
-            </a>
+            </button>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
@@ -1876,6 +1911,11 @@ export default function App() {
           setDsModalOpen(false);
           setDsModalSummary(null);
         }}
+      />
+
+      <LicensePortalModal
+        open={licensePortalOpen}
+        onClose={() => setLicensePortalOpen(false)}
       />
 
       {toast && (
