@@ -1,0 +1,1270 @@
+import { useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  ImagePlus,
+  Laptop,
+  Loader2,
+  Lock,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
+import { SchoolSettings } from '../../types/dtr';
+import { DEFAULT_SCHOOL_SETTINGS } from '../../data/schoolData';
+import { getMonthKey, MONTH_NAMES } from '../../utils/dtrEngine';
+import {
+  changeAdminPassword,
+  SECURITY_QUESTION_PRESETS,
+  updateAdminSecurityQuestions,
+} from '../../utils/adminAuth';
+import { isSafeRasterLogoDataUrl, processSchoolLogoFile } from '../../utils/logoImage';
+import { APP_VERSION, ConnectionMode } from '../../hooks/useStandaloneApp';
+
+interface SettingsViewProps {
+  settings: SchoolSettings;
+  month: number;
+  year: number;
+  adminUsername?: string;
+  adminConfiguredViaEnv?: boolean;
+  hasSecurityQuestions?: boolean;
+  connectionMode?: ConnectionMode;
+  effectiveOnline?: boolean;
+  browserOnline?: boolean;
+  appVersion?: string;
+  isDesktopShell?: boolean;
+  isInstalled?: boolean;
+  isInstallable?: boolean;
+  isIOS?: boolean;
+  onChangeConnectionMode?: (mode: ConnectionMode) => void;
+  onInstallApp?: () => Promise<boolean>;
+  onUpdateSettings: (updater: (prev: SchoolSettings) => SchoolSettings) => void;
+  onSecurityQuestionsSaved?: () => void;
+}
+
+export function SettingsView({
+  settings,
+  month,
+  year,
+  adminUsername = 'admin',
+  adminConfiguredViaEnv = false,
+  hasSecurityQuestions = false,
+  connectionMode = 'online',
+  effectiveOnline = true,
+  browserOnline = true,
+  appVersion = APP_VERSION,
+  isDesktopShell = false,
+  isInstalled = false,
+  isInstallable = false,
+  isIOS = false,
+  onChangeConnectionMode,
+  onInstallApp,
+  onUpdateSettings,
+  onSecurityQuestionsSaved,
+}: SettingsViewProps) {
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const [logoSaved, setLogoSaved] = useState<string | null>(null);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSuccess, setPwSuccess] = useState<string | null>(null);
+
+  const [sqPassword, setSqPassword] = useState('');
+  const [sq1Choice, setSq1Choice] = useState(SECURITY_QUESTION_PRESETS[0]);
+  const [sq1Custom, setSq1Custom] = useState('');
+  const [sq1Answer, setSq1Answer] = useState('');
+  const [sq2Choice, setSq2Choice] = useState(SECURITY_QUESTION_PRESETS[1]);
+  const [sq2Custom, setSq2Custom] = useState('');
+  const [sq2Answer, setSq2Answer] = useState('');
+  const [sqBusy, setSqBusy] = useState(false);
+  const [sqError, setSqError] = useState<string | null>(null);
+  const [sqSuccess, setSqSuccess] = useState<string | null>(null);
+
+  const [confirmResetDefaults, setConfirmResetDefaults] = useState(false);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateNotice, setUpdateNotice] = useState<{
+    type: 'ok' | 'warn' | 'err';
+    text: string;
+  } | null>(null);
+  const [installBusy, setInstallBusy] = useState(false);
+
+  const handleInstallStandalone = async () => {
+    if (!onInstallApp) return;
+    setInstallBusy(true);
+    try {
+      await onInstallApp();
+    } finally {
+      setInstallBusy(false);
+    }
+  };
+
+  const handleCheckForUpdates = async () => {
+    if (!effectiveOnline) {
+      setUpdateNotice({
+        type: 'warn',
+        text: 'Offline Mode is active. Connect to the internet (Online Mode) to check for software updates.',
+      });
+      return;
+    }
+
+    setUpdateBusy(true);
+    setUpdateNotice(null);
+    try {
+      if (window.desktopApp?.checkForUpdates) {
+        const res = await window.desktopApp.checkForUpdates();
+        setUpdateNotice({
+          type: res.available ? 'warn' : 'ok',
+          text: res.message,
+        });
+        return;
+      }
+
+      if ('serviceWorker' in navigator) {
+        try {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) await reg.update();
+        } catch {
+          // Ignore service worker refresh failures
+        }
+      }
+
+      const res = await fetch('/api/app/version', { cache: 'no-store' });
+      if (!res.ok) {
+        throw new Error(`Update check returned HTTP ${res.status}.`);
+      }
+      const data = (await res.json()) as {
+        version?: string;
+        releasedAt?: string;
+      };
+      const serverVersion = data.version || appVersion;
+      if (serverVersion !== appVersion) {
+        setUpdateNotice({
+          type: 'warn',
+          text: `Version v${serverVersion} is available (installed: v${appVersion}). Reload the app to apply the latest update.`,
+        });
+      } else {
+        setUpdateNotice({
+          type: 'ok',
+          text: `You are running the latest version (v${appVersion}${data.releasedAt ? `, ${data.releasedAt}` : ''}).`,
+        });
+      }
+    } catch (err) {
+      setUpdateNotice({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Unable to reach the update server right now.',
+      });
+    } finally {
+      setUpdateBusy(false);
+    }
+  };
+
+  const safeLogo = isSafeRasterLogoDataUrl(settings.schoolLogoDataUrl)
+    ? settings.schoolLogoDataUrl
+    : null;
+
+  const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLogoError(null);
+    setLogoSaved(null);
+    setLogoBusy(true);
+    try {
+      const dataUrl = await processSchoolLogoFile(file);
+      onUpdateSettings((prev) => ({ ...prev, schoolLogoDataUrl: dataUrl }));
+      setLogoSaved('School logo updated. It now appears in the sidebar, login page, and Form 7 / MPWRS headers.');
+    } catch (err) {
+      setLogoError(err instanceof Error ? err.message : 'Unable to upload school logo.');
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+
+  const handleRemoveLogo = () => {
+    setLogoError(null);
+    setLogoSaved('School logo removed.');
+    onUpdateSettings((prev) => ({ ...prev, schoolLogoDataUrl: undefined }));
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    setPwSuccess(null);
+
+    if (!currentPassword || !newPassword || !confirmNewPassword) {
+      setPwError('Please fill in all password fields.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPwError('New password must be at least 8 characters long.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPwError('New passwords do not match.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPwError('New password must be different from your current password.');
+      return;
+    }
+
+    setPwBusy(true);
+    try {
+      const res = await changeAdminPassword(currentPassword, newPassword);
+      setPwSuccess(res.message);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : 'Could not update password.');
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
+  const handleSaveSecurityQuestions = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSqError(null);
+    setSqSuccess(null);
+
+    const q1 = sq1Choice === '__custom__' ? sq1Custom.trim() : sq1Choice;
+    const q2 = sq2Choice === '__custom__' ? sq2Custom.trim() : sq2Choice;
+
+    if (!sqPassword) {
+      setSqError('Enter your current password to save security questions.');
+      return;
+    }
+    if (q1.length < 5 || q2.length < 5) {
+      setSqError('Please choose or type both security questions (at least 5 characters each).');
+      return;
+    }
+    if (q1.toLowerCase() === q2.toLowerCase()) {
+      setSqError('Please choose 2 different security questions.');
+      return;
+    }
+    if (sq1Answer.trim().length < 2 || sq2Answer.trim().length < 2) {
+      setSqError('Please enter answers for both security questions.');
+      return;
+    }
+
+    setSqBusy(true);
+    try {
+      const res = await updateAdminSecurityQuestions(sqPassword, [
+        { question: q1, answer: sq1Answer },
+        { question: q2, answer: sq2Answer },
+      ]);
+      setSqSuccess(res.message);
+      setSqPassword('');
+      setSq1Answer('');
+      setSq2Answer('');
+      onSecurityQuestionsSaved?.();
+    } catch (err) {
+      setSqError(err instanceof Error ? err.message : 'Could not save security questions.');
+    } finally {
+      setSqBusy(false);
+    }
+  };
+  const [newHolidayDay, setNewHolidayDay] = useState(1);
+  const [newHolidayLabel, setNewHolidayLabel] = useState('');
+
+  const monthKey = getMonthKey(year, month);
+  const holidays = settings.holidaysByMonth[monthKey] || [];
+
+  const handleAddHoliday = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newHolidayLabel.trim()) return;
+    onUpdateSettings((prev) => {
+      const existing = prev.holidaysByMonth[monthKey] || [];
+      const next = [
+        ...existing.filter((h) => h.day !== newHolidayDay),
+        { day: newHolidayDay, label: newHolidayLabel.trim() },
+      ].sort((a, b) => a.day - b.day);
+      return {
+        ...prev,
+        holidaysByMonth: {
+          ...prev.holidaysByMonth,
+          [monthKey]: next,
+        },
+      };
+    });
+    setNewHolidayLabel('');
+  };
+
+  const handleRemoveHoliday = (day: number) => {
+    onUpdateSettings((prev) => ({
+      ...prev,
+      holidaysByMonth: {
+        ...prev.holidaysByMonth,
+        [monthKey]: (prev.holidaysByMonth[monthKey] || []).filter(
+          (h) => h.day !== day
+        ),
+      },
+    }));
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-[var(--app-ink)]">
+            School Settings
+          </h2>
+          <p className="mt-0.5 text-xs text-[var(--app-ink-muted)]">
+            All changes save automatically in this browser and apply immediately to DTR worksheets, Form 7, MPWRS, Transmittal, and emails.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!confirmResetDefaults ? (
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmResetDefaults(true);
+                setResetNotice(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs font-medium text-[var(--app-ink-secondary)] transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:hover:border-rose-800 dark:hover:bg-[#301b1e] dark:hover:text-[#f0b4ba] whitespace-nowrap"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset to School Defaults
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateSettings((prev) => ({
+                    ...DEFAULT_SCHOOL_SETTINGS,
+                    ...(prev.schoolLogoDataUrl
+                      ? { schoolLogoDataUrl: prev.schoolLogoDataUrl }
+                      : {}),
+                  }));
+                  setConfirmResetDefaults(false);
+                  setResetNotice('Settings restored to school defaults (your uploaded logo and DTR data were kept).');
+                }}
+                className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 whitespace-nowrap"
+              >
+                Confirm Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResetDefaults(false)}
+                className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--app-ink-secondary)] hover:bg-[var(--app-surface-muted)] whitespace-nowrap"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {resetNotice && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50/80 px-3.5 py-2.5 text-xs text-teal-900 dark:border-teal-800 dark:bg-[#193028] dark:text-[#b7e8d6]">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
+            {resetNotice}
+          </span>
+          <button
+            type="button"
+            onClick={() => setResetNotice(null)}
+            className="text-[11px] font-medium opacity-75 hover:opacity-100"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Desktop App, Offline Mode & Updates */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-700 dark:bg-[#1e352d] dark:text-[#7fd4b8]">
+              <Laptop className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold text-[var(--app-ink)]">
+                  Standalone Software, Offline Mode &amp; Updates
+                </h2>
+                <span className="font-mono text-[11px] font-semibold text-teal-700 dark:text-[#7fd4b8]">
+                  v{appVersion}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs leading-relaxed text-[var(--app-ink-secondary)]">
+                Status:{' '}
+                <strong className="text-[var(--app-ink)]">
+                  {isDesktopShell
+                    ? 'Desktop Software Mode'
+                    : isInstalled
+                    ? 'Standalone App Installed (Browser-free)'
+                    : 'Web / Installable Standalone App'}
+                </strong>
+                . Work completely offline for DataSet imports, text-based PDF DTRs, worksheets, Form 7, MPWRS, Transmittals, and Excel/PDF downloads. Switch to Online Mode when emailing employees, scanning photos/image DTRs, or updating the software.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!isDesktopShell && !isInstalled && isInstallable && onInstallApp && (
+              <button
+                type="button"
+                disabled={installBusy}
+                onClick={() => void handleInstallStandalone()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-[#f3faf7] hover:bg-teal-800 disabled:opacity-60 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap"
+              >
+                {installBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                Install Standalone App
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={updateBusy}
+              onClick={() => void handleCheckForUpdates()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3.5 py-2 text-xs font-medium text-[var(--app-ink)] hover:border-teal-600/50 hover:bg-[var(--app-surface-muted)] disabled:opacity-60 whitespace-nowrap"
+            >
+              {updateBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5 text-teal-700 dark:text-[#7fd4b8]" />
+              )}
+              Check for Updates
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-col justify-between gap-3 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-4 py-3 sm:flex-row sm:items-center">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--app-ink)]">
+              {effectiveOnline ? (
+                <Wifi className="h-4 w-4 text-teal-700 dark:text-[#7fd4b8]" />
+              ) : (
+                <WifiOff className="h-4 w-4 text-amber-700 dark:text-[#ebd090]" />
+              )}
+              <span>
+                Internet Access:{' '}
+                {effectiveOnline
+                  ? 'Online Mode (Emailing, Photo Scan & Updates Enabled)'
+                  : !browserOnline && connectionMode === 'online'
+                  ? 'Offline (No Network Signal Detected)'
+                  : 'Offline Mode (Local Only)'}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-[var(--app-ink-muted)]">
+              Keep Offline Mode on during regular DTR &amp; payroll preparation; toggle Online when sending DTR emails or checking updates.
+            </p>
+          </div>
+
+          {onChangeConnectionMode && (
+            <div className="inline-flex shrink-0 items-center rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] p-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeConnectionMode('offline');
+                  setUpdateNotice(null);
+                }}
+                aria-pressed={connectionMode === 'offline'}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  connectionMode === 'offline'
+                    ? 'bg-amber-700 text-white'
+                    : 'text-[var(--app-ink-secondary)] hover:text-[var(--app-ink)]'
+                }`}
+              >
+                <WifiOff className="h-3.5 w-3.5" />
+                Offline
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeConnectionMode('online');
+                  setUpdateNotice(null);
+                }}
+                aria-pressed={connectionMode === 'online'}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  connectionMode === 'online'
+                    ? 'bg-teal-700 text-white dark:bg-teal-600'
+                    : 'text-[var(--app-ink-secondary)] hover:text-[var(--app-ink)]'
+                }`}
+              >
+                <Wifi className="h-3.5 w-3.5" />
+                Online
+              </button>
+            </div>
+          )}
+        </div>
+
+        {!isDesktopShell && !isInstalled && !isInstallable && (
+          <div className="mt-3 text-[11px] text-[var(--app-ink-muted)]">
+            {isIOS
+              ? 'On iPhone/iPad Safari, tap Share → Add to Home Screen to launch Payroll Reports Generator standalone.'
+              : 'Tip: Use your browser menu → Install Payroll Reports Generator for a standalone desktop window, or build the Windows .exe installer inside the desktop/ folder.'}
+          </div>
+        )}
+
+        {updateNotice && (
+          <div
+            className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${
+              updateNotice.type === 'ok'
+                ? 'border-teal-200 bg-teal-50/80 text-teal-900 dark:border-teal-800 dark:bg-[#193028] dark:text-[#b7e8d6]'
+                : updateNotice.type === 'warn'
+                ? 'border-amber-200 bg-amber-50/80 text-amber-900 dark:border-amber-800 dark:bg-[#2c2516] dark:text-[#ebd090]'
+                : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-[#311c20] dark:text-[#f0b4ba]'
+            }`}
+          >
+            <span>{updateNotice.text}</span>
+            {!effectiveOnline && onChangeConnectionMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeConnectionMode('online');
+                  setUpdateNotice(null);
+                }}
+                className="rounded-md bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800 whitespace-nowrap"
+              >
+                Switch to Online Mode
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* School Logo & Branding */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)]">
+              {safeLogo ? (
+                <img
+                  src={safeLogo}
+                  alt={`${settings.schoolName} logo`}
+                  className="h-full w-full bg-white object-contain p-1"
+                />
+              ) : (
+                <ImagePlus className="h-6 w-6 text-[var(--app-ink-muted)]" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-[var(--app-ink)]">
+                School Logo
+              </h2>
+              <p className="mt-0.5 text-xs leading-relaxed text-[var(--app-ink-secondary)]">
+                Upload your official school seal (PNG, JPG, or WebP, max 5 MB). Shown in the sidebar, login page, and Form 7, MPWRS, and Transmittal headers.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+              onChange={(e) => void handleLogoFileChange(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={logoBusy}
+              onClick={() => logoInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-[#f3faf7] hover:bg-teal-800 disabled:opacity-60 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap"
+            >
+              {logoBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ImagePlus className="h-3.5 w-3.5" />
+              )}
+              {safeLogo ? 'Replace Logo' : 'Upload Logo'}
+            </button>
+            {safeLogo && (
+              <button
+                type="button"
+                onClick={handleRemoveLogo}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs font-medium text-[var(--app-ink-secondary)] hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:hover:border-rose-800 dark:hover:bg-[#301b1e] dark:hover:text-[#f0b4ba] whitespace-nowrap"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
+
+        {logoError && (
+          <div className="mt-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900 dark:bg-[#311c20] dark:text-[#f0b4ba]">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{logoError}</span>
+          </div>
+        )}
+        {logoSaved && !logoError && (
+          <div className="mt-3 flex items-start gap-2 rounded-lg border border-teal-200 bg-teal-50/80 px-3 py-2 text-xs text-teal-900 dark:border-teal-800 dark:bg-[#193028] dark:text-[#b7e8d6]">
+            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
+            <span>{logoSaved}</span>
+          </div>
+        )}
+      </div>
+
+      {/* School Metadata */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+        <h2 className="mb-4 text-base font-semibold text-[var(--app-ink)]">
+          School &amp; Form 7 Header
+        </h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">School Name</label>
+            <input
+              type="text"
+              value={settings.schoolName}
+              onChange={(e) =>
+                onUpdateSettings((p) => ({ ...p, schoolName: e.target.value }))
+              }
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Station Code</label>
+            <input
+              type="text"
+              value={settings.stationCode}
+              onChange={(e) =>
+                onUpdateSettings((p) => ({ ...p, stationCode: e.target.value }))
+              }
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 font-mono text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Region &amp; Division</label>
+            <input
+              type="text"
+              value={settings.regionDivision}
+              onChange={(e) =>
+                onUpdateSettings((p) => ({ ...p, regionDivision: e.target.value }))
+              }
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Default PERA / ACA (₱)</label>
+            <input
+              type="number"
+              value={settings.defaultPeraAca}
+              onChange={(e) =>
+                onUpdateSettings((p) => ({
+                  ...p,
+                  defaultPeraAca: Number(e.target.value),
+                }))
+              }
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 font-mono text-sm text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Computation Rules */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+        <h2 className="mb-4 text-base font-semibold text-[var(--app-ink)]">
+          Attendance &amp; Deduction Rules
+        </h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+              Working Days / Month
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={31}
+              value={settings.workingDaysPerMonth}
+              onChange={(e) =>
+                onUpdateSettings((p) => ({
+                  ...p,
+                  workingDaysPerMonth: Number(e.target.value) || 22,
+                }))
+              }
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 font-mono text-sm text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+            <p className="mt-1 text-[11px] text-[var(--app-ink-muted)]">DepEd standard: 22 days/mo</p>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+              Minutes per Full Day
+            </label>
+            <input
+              type="number"
+              min={60}
+              max={720}
+              step={30}
+              value={settings.minutesPerDay}
+              onChange={(e) =>
+                onUpdateSettings((p) => ({
+                  ...p,
+                  minutesPerDay: Number(e.target.value) || 480,
+                }))
+              }
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 font-mono text-sm text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+            <p className="mt-1 text-[11px] text-[var(--app-ink-muted)]">480 mins (8 hrs) = 1/00/00</p>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+              Late Grace Period (mins)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={60}
+              value={settings.graceMinutes}
+              onChange={(e) =>
+                onUpdateSettings((p) => ({
+                  ...p,
+                  graceMinutes: Number(e.target.value) || 0,
+                }))
+              }
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 font-mono text-sm text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+              Half-Day Absence Rule
+            </label>
+            <select
+              value={settings.halfDayRule}
+              onChange={(e) =>
+                onUpdateSettings((p) => ({
+                  ...p,
+                  halfDayRule: e.target.value as SchoolSettings['halfDayRule'],
+                }))
+              }
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            >
+              <option value="scheduled">Exact scheduled AM/PM mins</option>
+              <option value="fixed_240">Fixed 4 hours (0/04/00)</option>
+            </select>
+          </div>
+        </div>
+        <div className="mt-4 border-t border-[var(--app-border)]/70 pt-3.5">
+          <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs text-[var(--app-ink-secondary)]">
+            <input
+              type="checkbox"
+              checked={settings.countWeekendsAsRest}
+              onChange={(e) =>
+                onUpdateSettings((p) => ({
+                  ...p,
+                  countWeekendsAsRest: e.target.checked,
+                }))
+              }
+              className="h-4 w-4 rounded border-[var(--app-border)] accent-teal-700"
+            />
+            <span>
+              <strong className="font-medium text-[var(--app-ink)]">
+                Count Saturdays &amp; Sundays as rest days
+              </strong>{' '}
+              — prevents weekend blanks from being counted as absences unless explicitly marked.
+            </span>
+          </label>
+        </div>
+      </div>
+
+      {/* Holidays & Class Suspensions */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+        <h2 className="text-base font-semibold text-[var(--app-ink)]">
+          Holidays &amp; Suspensions — {MONTH_NAMES[month - 1]} {year}
+        </h2>
+        <p className="mt-0.5 text-sm text-[var(--app-ink-secondary)]">
+          Days listed here will not be counted as absences across any employee worksheet.
+        </p>
+
+        <form onSubmit={handleAddHoliday} className="mt-4 flex flex-wrap items-end gap-3">
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Day of Month</label>
+            <input
+              type="number"
+              min={1}
+              max={31}
+              value={newHolidayDay}
+              onChange={(e) => setNewHolidayDay(Number(e.target.value))}
+              className="mt-1 w-24 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 font-mono text-sm text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div className="flex-1 min-w-[200px]">
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Holiday / Reason</label>
+            <input
+              type="text"
+              value={newHolidayLabel}
+              onChange={(e) => setNewHolidayLabel(e.target.value)}
+              placeholder="e.g., Special Non-Working Day, Typhoon Suspension"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-800 whitespace-nowrap"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Day
+          </button>
+        </form>
+
+        <div className="mt-4 divide-y divide-[var(--app-border)]/70 border-t border-[var(--app-border)]">
+          {holidays.length === 0 ? (
+            <div className="py-4 text-xs text-[var(--app-ink-muted)]">
+              No holidays or suspensions added for {MONTH_NAMES[month - 1]} {year}.
+            </div>
+          ) : (
+            holidays.map((h) => (
+              <div key={h.day} className="flex items-center justify-between py-2.5 text-xs">
+                <div>
+                  <span className="font-mono font-semibold text-[var(--app-ink)]">
+                    {MONTH_NAMES[month - 1].slice(0, 3)} {h.day}
+                  </span>
+                  <span className="mx-2 text-[var(--app-ink-muted)]">·</span>
+                  <span className="text-[var(--app-ink-secondary)]">{h.label}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveHoliday(h.day)}
+                  className="rounded p-1 text-[var(--app-ink-muted)] hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/45 dark:hover:text-rose-200"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Signatories */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+        <h2 className="mb-4 text-base font-semibold text-[var(--app-ink)]">Form 7 &amp; MPWRS Signatories</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Prepared by / School Head</label>
+            <input
+              type="text"
+              value={settings.preparedByName}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, preparedByName: e.target.value }))}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+            <input
+              type="text"
+              value={settings.preparedByTitle}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, preparedByTitle: e.target.value }))}
+              className="mt-2 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs text-[var(--app-ink-secondary)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Certified Correct (Name)</label>
+            <input
+              type="text"
+              value={settings.certifiedByName}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, certifiedByName: e.target.value }))}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+            <input
+              type="text"
+              value={settings.certifiedByTitle}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, certifiedByTitle: e.target.value }))}
+              className="mt-2 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs text-[var(--app-ink-secondary)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">MPWRS HRMO Signatory</label>
+            <input
+              type="text"
+              value={settings.hrmoName || ''}
+              placeholder="e.g., MARIA DIVINA H. CALLEJA"
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, hrmoName: e.target.value }))}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+            <input
+              type="text"
+              value={settings.hrmoTitle || ''}
+              placeholder="HRMO Officials"
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, hrmoTitle: e.target.value }))}
+              className="mt-2 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs text-[var(--app-ink-secondary)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Approved by (Name)</label>
+            <input
+              type="text"
+              value={settings.approvedByName}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, approvedByName: e.target.value }))}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+            <input
+              type="text"
+              value={settings.approvedByTitle}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, approvedByTitle: e.target.value }))}
+              className="mt-2 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs text-[var(--app-ink-secondary)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Transmittal Header & District Supervisor Signatory */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+        <h2 className="mb-4 text-base font-semibold text-[var(--app-ink)]">
+          Transmittal Header &amp; District Signatory
+        </h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+              Division Filipino Header
+            </label>
+            <input
+              type="text"
+              value={settings.divisionHeaderLine ?? 'TANGGAPAN NG MGA PAARALANG PANGSANGAY NG CAMARINES SUR'}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, divisionHeaderLine: e.target.value }))}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+              District
+            </label>
+            <input
+              type="text"
+              value={settings.districtName ?? 'Tigaon'}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, districtName: e.target.value }))}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+              Default School/Assignment
+            </label>
+            <input
+              type="text"
+              value={settings.transmittalSchoolLabel ?? 'Tinawagan NHS'}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, transmittalSchoolLabel: e.target.value }))}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+              Certified Correct (District Supervisor)
+            </label>
+            <input
+              type="text"
+              value={settings.psdsName ?? 'MINNIE E. TALAGUIT'}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, psdsName: e.target.value }))}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+              Supervisor Title
+            </label>
+            <input
+              type="text"
+              value={settings.psdsTitle ?? 'Public Schools District Supervisor'}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, psdsTitle: e.target.value }))}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+              Supervisor District Line
+            </label>
+            <input
+              type="text"
+              value={settings.psdsDistrict ?? 'Tigaon District'}
+              onChange={(e) => onUpdateSettings((p) => ({ ...p, psdsDistrict: e.target.value }))}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Administrator Password */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--app-surface-muted)] text-teal-700 dark:text-[#7fd4b8]">
+            <Lock className="h-4 w-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-semibold text-[var(--app-ink)]">
+              Administrator Password
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--app-ink-secondary)]">
+              Signed in as <span className="font-mono font-semibold text-[var(--app-ink)]">{adminUsername}</span>.
+              Updating your password signs out any other active browser sessions automatically.
+            </p>
+          </div>
+        </div>
+
+        {adminConfiguredViaEnv ? (
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-[#2c2516] dark:text-[#ebd090]">
+            Your administrator password is currently managed by the <strong>ADMIN_PASSWORD</strong> secret in Settings → Secrets. Update that secret to change it.
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleChangePassword(e)} className="mt-4 space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="settings-current-pw"
+                  className="block text-xs font-medium text-[var(--app-ink-secondary)]"
+                >
+                  Current Password
+                </label>
+                <div className="relative mt-1">
+                  <input
+                    id="settings-current-pw"
+                    type={showPasswords ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    disabled={pwBusy}
+                    placeholder="Enter current password"
+                    className="w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] py-2 pr-9 pl-3 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none disabled:opacity-60"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPasswords((v) => !v)}
+                    aria-label={showPasswords ? 'Hide passwords' : 'Show passwords'}
+                    className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-[var(--app-ink-muted)] hover:text-[var(--app-ink)]"
+                  >
+                    {showPasswords ? (
+                      <EyeOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="settings-new-pw"
+                  className="block text-xs font-medium text-[var(--app-ink-secondary)]"
+                >
+                  New Password
+                </label>
+                <input
+                  id="settings-new-pw"
+                  type={showPasswords ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  disabled={pwBusy}
+                  placeholder="At least 8 characters"
+                  className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="settings-confirm-pw"
+                  className="block text-xs font-medium text-[var(--app-ink-secondary)]"
+                >
+                  Confirm New Password
+                </label>
+                <input
+                  id="settings-confirm-pw"
+                  type={showPasswords ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  disabled={pwBusy}
+                  placeholder="Re-enter new password"
+                  className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none disabled:opacity-60"
+                />
+              </div>
+            </div>
+
+            {pwError && (
+              <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900 dark:bg-[#311c20] dark:text-[#f0b4ba]">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{pwError}</span>
+              </div>
+            )}
+            {pwSuccess && (
+              <div className="flex items-start gap-2 rounded-lg border border-teal-200 bg-teal-50/80 px-3 py-2 text-xs text-teal-900 dark:border-teal-800 dark:bg-[#193028] dark:text-[#b7e8d6]">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
+                <span>{pwSuccess}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={pwBusy}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-[#f3faf7] hover:bg-teal-800 disabled:opacity-60 dark:bg-teal-600 dark:hover:bg-teal-500"
+            >
+              {pwBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Lock className="h-3.5 w-3.5" />
+              )}
+              Update Password
+            </button>
+          </form>
+        )}
+
+        {!adminConfiguredViaEnv && (
+          <form
+            onSubmit={(e) => void handleSaveSecurityQuestions(e)}
+            className="mt-6 space-y-4 border-t border-[var(--app-border)] pt-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-teal-700 dark:text-[#7fd4b8]" />
+                <h3 className="text-sm font-semibold text-[var(--app-ink)]">
+                  Password Recovery Security Questions
+                </h3>
+              </div>
+              <span
+                className={`text-xs font-semibold ${
+                  hasSecurityQuestions
+                    ? 'text-teal-700 dark:text-[#7fd4b8]'
+                    : 'text-amber-700 dark:text-[#ebd090]'
+                }`}
+              >
+                {hasSecurityQuestions ? 'Configured' : 'Not set yet'}
+              </span>
+            </div>
+            <p className="text-xs text-[var(--app-ink-secondary)]">
+              Used for the &ldquo;Forgot password?&rdquo; option on the sign-in screen. Saving updates both questions at once.
+            </p>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/50 p-3">
+                <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+                  Security Question 1
+                </label>
+                <select
+                  value={sq1Choice}
+                  onChange={(e) => setSq1Choice(e.target.value)}
+                  disabled={sqBusy}
+                  className="w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 text-xs text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+                >
+                  {SECURITY_QUESTION_PRESETS.map((q) => (
+                    <option key={q} value={q}>
+                      {q}
+                    </option>
+                  ))}
+                  <option value="__custom__">Write my own question...</option>
+                </select>
+                {sq1Choice === '__custom__' && (
+                  <input
+                    type="text"
+                    value={sq1Custom}
+                    onChange={(e) => setSq1Custom(e.target.value)}
+                    placeholder="Type custom question 1"
+                    disabled={sqBusy}
+                    className="w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+                  />
+                )}
+                <input
+                  type="text"
+                  value={sq1Answer}
+                  onChange={(e) => setSq1Answer(e.target.value)}
+                  placeholder="Answer 1 (not case-sensitive)"
+                  disabled={sqBusy}
+                  className="w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/50 p-3">
+                <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+                  Security Question 2
+                </label>
+                <select
+                  value={sq2Choice}
+                  onChange={(e) => setSq2Choice(e.target.value)}
+                  disabled={sqBusy}
+                  className="w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 text-xs text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+                >
+                  {SECURITY_QUESTION_PRESETS.map((q) => (
+                    <option key={q} value={q}>
+                      {q}
+                    </option>
+                  ))}
+                  <option value="__custom__">Write my own question...</option>
+                </select>
+                {sq2Choice === '__custom__' && (
+                  <input
+                    type="text"
+                    value={sq2Custom}
+                    onChange={(e) => setSq2Custom(e.target.value)}
+                    placeholder="Type custom question 2"
+                    disabled={sqBusy}
+                    className="w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+                  />
+                )}
+                <input
+                  type="text"
+                  value={sq2Answer}
+                  onChange={(e) => setSq2Answer(e.target.value)}
+                  placeholder="Answer 2 (not case-sensitive)"
+                  disabled={sqBusy}
+                  className="w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="max-w-xs">
+              <label
+                htmlFor="sq-confirm-pw"
+                className="block text-xs font-medium text-[var(--app-ink-secondary)]"
+              >
+                Current Password (to confirm)
+              </label>
+              <input
+                id="sq-confirm-pw"
+                type="password"
+                autoComplete="current-password"
+                value={sqPassword}
+                onChange={(e) => setSqPassword(e.target.value)}
+                disabled={sqBusy}
+                placeholder="Enter current password"
+                className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none disabled:opacity-60"
+              />
+            </div>
+
+            {sqError && (
+              <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900 dark:bg-[#311c20] dark:text-[#f0b4ba]">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{sqError}</span>
+              </div>
+            )}
+            {sqSuccess && (
+              <div className="flex items-start gap-2 rounded-lg border border-teal-200 bg-teal-50/80 px-3 py-2 text-xs text-teal-900 dark:border-teal-800 dark:bg-[#193028] dark:text-[#b7e8d6]">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
+                <span>{sqSuccess}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={sqBusy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-2 text-xs font-semibold text-[var(--app-ink)] hover:border-teal-600/50 hover:bg-[var(--app-surface-muted)] disabled:opacity-60"
+            >
+              {sqBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <HelpCircle className="h-3.5 w-3.5 text-teal-700 dark:text-[#7fd4b8]" />
+              )}
+              {hasSecurityQuestions ? 'Update Security Questions' : 'Save Security Questions'}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

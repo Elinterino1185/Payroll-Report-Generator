@@ -1,0 +1,260 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Soft botanical sage-tinted neutrals (low glare, comfortable for long reading) */
+  --color-slate-50: #f3f6f3;
+  --color-slate-100: #e7ede8;
+  --color-slate-200: #d3ddd6;
+  --color-slate-300: #bcc8bf;
+  --color-slate-400: #7f9188;
+  --color-slate-500: #5a6d64;
+  --color-slate-600: #43554d;
+  --color-slate-700: #31413a;
+  --color-slate-800: #22302a;
+  --color-slate-900: #182520;
+  --color-slate-950: #0e1713;
+
+  /* Refined Eucalyptus / Deep Pine accent scale */
+  --color-teal-50: #ebf5f1;
+  --color-teal-100: #d2e9df;
+  --color-teal-200: #a8d4c2;
+  --color-teal-300: #78b9a1;
+  --color-teal-400: #4e9d82;
+  --color-teal-500: #368168;
+  --color-teal-600: #2c6d58;
+  --color-teal-700: #265c4b;
+  --color-teal-800: #1f4a3d;
+  --color-teal-900: #193c31;
+  --color-teal-950: #0d221b;
+
+  /* Softened brass amber for warnings & incomplete punches */
+  --color-amber-50: #faf4e6;
+  --color-amber-100: #f4e7c8;
+  --color-amber-200: #e8cf97;
+  --color-amber-300: #d8b263;
+  --color-amber-600: #a26d18;
+  --color-amber-700: #855712;
+  --color-amber-800: #6b450f;
+  --color-amber-900: #53360d;
+
+  /* Softened berry crimson for deductions & errors */
+  --color-rose-50: #faf0f1;
+  --color-rose-100: #f3dce0;
+  --color-rose-200: #e5bcc2;
+  --color-rose-300: #d1929c;
+  --color-rose-700: #99303d;
+  --color-rose-800: #7f2531;
+  --color-rose-900: #651e28;
+}
+
+:root {
+  --app-canvas: #ebf0eb;
+  --app-canvas-glow: radial-gradient(ellipse 75% 42% at 55% 0%, rgba(38, 92, 75, 0.08), transparent 72%);
+  --app-surface: #f9fbf8;
+  --app-surface-muted: #eef3ee;
+  --app-topbar: rgba(247, 250, 246, 0.88);
+  --app-sidebar: #1a2c25;
+  --app-sidebar-border: #253d33;
+  --app-sidebar-hover: #243b32;
+  --app-sidebar-active: #2e4b3f;
+  --app-sidebar-ink: #c7d9d1;
+  --app-sidebar-ink-active: #f4f8f5;
+  --app-sidebar-muted: #7f9c8f;
+  --app-border: #d2ddd5;
+  --app-ink: #182520;
+  --app-ink-secondary: #43554d;
+  --app-ink-muted: #5a6d64;
+  --app-scroll-thumb: #b9c7bd;
+  --app-scroll-thumb-hover: #96a99c;
+}
+
+.dark {
+  --app-canvas: #111916;
+  --app-canvas-glow: radial-gradient(ellipse 75% 42% at 55% 0%, rgba(88, 178, 148, 0.08), transparent 72%);
+  --app-surface: #18231e;
+  --app-surface-muted: #1e2c26;
+  --app-topbar: rgba(21, 31, 27, 0.88);
+  --app-sidebar: #0c1310;
+  --app-sidebar-border: #192620;
+  --app-sidebar-hover: #16231e;
+  --app-sidebar-active: #21362e;
+  --app-sidebar-ink: #b1c6bc;
+  --app-sidebar-ink-active: #edf4f0;
+  --app-sidebar-muted: #6f8b7e;
+  --app-border: #293c34;
+  --app-ink: #e7efe9;
+  --app-ink-secondary: #b5c7be;
+  --app-ink-muted: #849a90;
+  --app-scroll-thumb: #31473e;
+  --app-scroll-thumb-hover: #425e52;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--app-canvas);
+    color: var(--app-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgba(54, 129, 104, 0.55);
+    outline-offset: 2px;
+  }
+}
+
+.app-canvas-bg {
+  background-color: var(--app-canvas);
+  background-image: var(--app-canvas-glow);
+  background-attachment: fixed;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media screen {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--app-scroll-thumb);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--app-scroll-thumb-hover);
+  }
+}
+
+@media print {
+  @page {
+    size: 13in 8.5in landscape;
+    margin: 0.2in;
+  }
+
+  @page transmittal-folio {
+    size: 8in 13in portrait;
+    margin: 0.2in;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-page-break {
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .print-avoid-break {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .form7-print-sheet {
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    background: #ffffff !important;
+  }
+
+  .transmittal-print-sheet {
+    page: transmittal-folio;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 auto !important;
+    width: 100% !important;
+    max-width: 7.6in !important;
+    background: #ffffff !important;
+  }
+
+  .form7-print-table,
+  .transmittal-print-table {
+    border-collapse: collapse !important;
+    border: 1.5px solid #000000 !important;
+    width: 100% !important;
+    font-size: 9pt !important;
+  }
+
+  .form7-print-table {
+    font-size: 8.25pt !important;
+  }
+
+  .form7-print-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .form7-print-table th,
+  .form7-print-table td,
+  .transmittal-print-table th,
+  .transmittal-print-table td {
+    border: 0.75pt solid #000000 !important;
+    color: #000000 !important;
+    background: #ffffff !important;
+  }
+
+  .form7-print-table th,
+  .form7-print-table td {
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
+
+  .form7-print-table thead th {
+    color: #0070c0 !important;
+    border-bottom: 1pt solid #000000 !important;
+  }
+
+  .transmittal-print-table thead th {
+    color: #000000 !important;
+    border-bottom: 1pt solid #000000 !important;
+  }
+
+  .form7-print-table .no-print,
+  .form7-print-table .status-action-col {
+    display: none !important;
+    width: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+  }
+}

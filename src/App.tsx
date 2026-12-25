@@ -1,0 +1,1631 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  FileCheck2,
+  FileSpreadsheet,
+  FileText,
+  FileUp,
+  History,
+  LayoutDashboard,
+  Loader2,
+  LogOut,
+  Menu,
+  Moon,
+  Save,
+  Settings,
+  Sun,
+  Table2,
+  Users,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import {
+  DailyAttendanceEntry,
+  DtrAppSection,
+  EmployeeMonthlySheet,
+  ParsedDtrRecordFromApi,
+  PersonnelStatusNote,
+  ReportHistorySnapshot,
+  SchoolEmployee,
+  SchoolSettings,
+} from './types/dtr';
+import {
+  DEFAULT_SCHOOL_SETTINGS,
+  SAMPLE_EMPLOYEES,
+} from './data/schoolData';
+import {
+  computeEmployeeAttendance,
+  getDaysInMonth,
+  getMonthKey,
+  getWeekdayKey,
+  MONTH_NAMES,
+  normalizeTimeString,
+} from './utils/dtrEngine';
+import {
+  exportBothTransmittalsExcel,
+  exportDepEdWorkbook,
+  exportForm7AndMpwrsExcel,
+  exportSingleReportExcel,
+  exportSingleTransmittalExcel,
+  importDataSetFromExcel,
+} from './utils/dtrExcelIO';
+import { DashboardView } from './components/dtr/DashboardView';
+import { ImportDtrView } from './components/dtr/ImportDtrView';
+import { EmployeeWorksheetView } from './components/dtr/EmployeeWorksheetView';
+import { DataSetView } from './components/dtr/DataSetView';
+import { ReportsView, ReportTab } from './components/dtr/ReportsView';
+import { TransmittalView } from './components/dtr/TransmittalView';
+import { HistoryView } from './components/dtr/HistoryView';
+import { SettingsView } from './components/dtr/SettingsView';
+import { AdminLoginView } from './components/dtr/AdminLoginView';
+import {
+  UploadModalSummary,
+  UploadProgressModal,
+} from './components/dtr/UploadProgressModal';
+import {
+  fetchAuthStatus,
+  logoutAdmin,
+  setOnUnauthorizedHandler,
+} from './utils/adminAuth';
+import { isSafeRasterLogoDataUrl } from './utils/logoImage';
+import { useStandaloneApp } from './hooks/useStandaloneApp';
+import {
+  buildHistoryStats,
+  createReportHistorySnapshot,
+  loadReportHistory,
+  saveReportHistory,
+} from './utils/reportHistory';
+
+const STORAGE_EMPLOYEES = 'ledgerscript_dtr_employees_v1';
+const STORAGE_SHEETS = 'ledgerscript_dtr_sheets_v1';
+const STORAGE_SETTINGS = 'ledgerscript_dtr_settings_v1';
+const STORAGE_THEME = 'ledgerscript_theme_v1';
+const STORAGE_DATASET_RANGE = 'ledgerscript_dataset_range_v1';
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+const DEMO_EMPLOYEE_IDS = new Set(SAMPLE_EMPLOYEES.map((e) => e.id));
+
+function isLegacyDemoRoster(list: SchoolEmployee[]): boolean {
+  return (
+    list.length > 0 &&
+    list.length === SAMPLE_EMPLOYEES.length &&
+    list.every((e) => DEMO_EMPLOYEE_IDS.has(e.id))
+  );
+}
+
+type NavItem = { id: DtrAppSection; label: string; icon: typeof LayoutDashboard };
+
+const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
+  {
+    title: 'Workspace',
+    items: [
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'import-dtr', label: 'Import PDF DTRs', icon: FileUp },
+      { id: 'worksheets', label: 'Employee Worksheets', icon: Table2 },
+      { id: 'dataset', label: 'DataSet', icon: Users },
+      { id: 'history', label: 'Report History', icon: History },
+    ],
+  },
+  {
+    title: 'Official Reports',
+    items: [
+      { id: 'jhs-form7', label: 'JHS Form 7', icon: FileText },
+      { id: 'shs-form7', label: 'SHS Form 7', icon: FileText },
+      { id: 'jhs-mpwrs', label: 'JHS-MPWRS', icon: FileSpreadsheet },
+      { id: 'shs-mpwrs', label: 'SHS-MPWRS', icon: FileSpreadsheet },
+      { id: 'jhs-transmittal', label: 'JHS Transmittal', icon: FileCheck2 },
+      { id: 'shs-transmittal', label: 'SHS Transmittal', icon: FileCheck2 },
+    ],
+  },
+  {
+    title: 'System',
+    items: [{ id: 'settings', label: 'School Settings', icon: Settings }],
+  },
+];
+
+const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
+
+const REPORT_SECTION_TO_TAB: Partial<Record<DtrAppSection, ReportTab>> = {
+  'jhs-form7': 'jhs_form7',
+  'shs-form7': 'shs_form7',
+  'jhs-mpwrs': 'jhs_mpwrs',
+  'shs-mpwrs': 'shs_mpwrs',
+};
+
+const REPORT_TAB_TO_SECTION: Record<
+  ReportTab | 'jhs_transmittal' | 'shs_transmittal',
+  DtrAppSection
+> = {
+  jhs_form7: 'jhs-form7',
+  shs_form7: 'shs-form7',
+  jhs_mpwrs: 'jhs-mpwrs',
+  shs_mpwrs: 'shs-mpwrs',
+  jhs_transmittal: 'jhs-transmittal',
+  shs_transmittal: 'shs-transmittal',
+};
+
+export default function App() {
+  const [section, setSection] = useState<DtrAppSection>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [month, setMonth] = useState(12);
+  const [year, setYear] = useState(2026);
+  const [toast, setToast] = useState<string | null>(null);
+  const [theme, setTheme] = useState<'day' | 'dusk'>(() => {
+    try {
+      return localStorage.getItem(STORAGE_THEME) === 'dusk' ? 'dusk' : 'day';
+    } catch {
+      return 'day';
+    }
+  });
+
+  // Administrator auth state (token is held strictly in JS memory inside adminAuth.ts)
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authNeedsSetup, setAuthNeedsSetup] = useState(false);
+  const [authAuthenticated, setAuthAuthenticated] = useState(false);
+  const [adminUsername, setAdminUsername] = useState('');
+  const [adminConfiguredViaEnv, setAdminConfiguredViaEnv] = useState(false);
+  const [hasSecurityQuestions, setHasSecurityQuestions] = useState(false);
+
+  // Standalone desktop / PWA & Offline/Online connectivity mode
+  const {
+    appVersion,
+    isDesktopShell,
+    isInstalled,
+    isInstallable,
+    isIOS,
+    browserOnline,
+    connectionMode,
+    effectiveOnline,
+    setConnectionMode,
+    installStandaloneApp,
+  } = useStandaloneApp();
+
+  // Saved Report History snapshots (stored locally for offline review & editing)
+  const [historyItems, setHistoryItems] = useState<ReportHistorySnapshot[]>(() =>
+    loadReportHistory()
+  );
+  const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
+
+  // Upload lock modal state for DataSet uploads initiated via hidden App input
+  const [dsModalOpen, setDsModalOpen] = useState(false);
+  const [dsModalBusy, setDsModalBusy] = useState(false);
+  const [dsModalStatus, setDsModalStatus] = useState('');
+  const [dsModalSummary, setDsModalSummary] = useState<UploadModalSummary | null>(null);
+
+  useEffect(() => {
+    const isDark = theme === 'dusk';
+    document.documentElement.classList.toggle('dark', isDark);
+    try {
+      localStorage.setItem(STORAGE_THEME, theme);
+    } catch {
+      // Ignore
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    let active = true;
+    setOnUnauthorizedHandler(() => {
+      if (!active) return;
+      setAuthAuthenticated(false);
+      setAdminUsername('');
+    });
+    fetchAuthStatus()
+      .then((status) => {
+        if (!active) return;
+        setAuthNeedsSetup(status.needsSetup);
+        setAdminConfiguredViaEnv(status.configuredViaEnv);
+        setHasSecurityQuestions(status.hasSecurityQuestions);
+        setAuthAuthenticated(status.authenticated);
+        setAdminUsername(status.username || '');
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthAuthenticated(false);
+      })
+      .finally(() => {
+        if (active) setAuthChecking(false);
+      });
+    return () => {
+      active = false;
+      setOnUnauthorizedHandler(null);
+    };
+  }, []);
+
+  const [employees, setEmployees] = useState<SchoolEmployee[]>(() => {
+    const saved = loadJson<SchoolEmployee[]>(STORAGE_EMPLOYEES, []);
+    if (isLegacyDemoRoster(saved)) return [];
+    return saved;
+  });
+  const [settings, setSettings] = useState<SchoolSettings>(() => {
+    const saved = loadJson<Partial<SchoolSettings> | null>(STORAGE_SETTINGS, null);
+    if (!saved || typeof saved !== 'object') return DEFAULT_SCHOOL_SETTINGS;
+    return {
+      ...DEFAULT_SCHOOL_SETTINGS,
+      ...saved,
+      holidaysByMonth:
+        saved.holidaysByMonth && typeof saved.holidaysByMonth === 'object'
+          ? saved.holidaysByMonth
+          : DEFAULT_SCHOOL_SETTINGS.holidaysByMonth,
+    };
+  });
+  // Keyed by "YYYY-MM" -> { [employeeId]: EmployeeMonthlySheet }
+  const [sheetsByMonth, setSheetsByMonth] = useState<
+    Record<string, Record<string, EmployeeMonthlySheet>>
+  >(() => {
+    const savedEmps = loadJson<SchoolEmployee[]>(STORAGE_EMPLOYEES, []);
+    if (savedEmps.length === 0 || isLegacyDemoRoster(savedEmps)) return {};
+    return loadJson<Record<string, Record<string, EmployeeMonthlySheet>>>(
+      STORAGE_SHEETS,
+      {}
+    );
+  });
+
+  const [activeWorksheetEmployeeId, setActiveWorksheetEmployeeId] = useState<string>(
+    employees[0]?.id || ''
+  );
+  const [pdfTargetEmployeeId, setPdfTargetEmployeeId] = useState<string | null>(null);
+  const [dataSetStartRow, setDataSetStartRow] = useState<number>(() => {
+    const saved = loadJson<{ startRow?: number } | null>(STORAGE_DATASET_RANGE, null);
+    return typeof saved?.startRow === 'number' && saved.startRow >= 1 ? saved.startRow : 5;
+  });
+  const [dataSetEndRow, setDataSetEndRow] = useState<number | null>(() => {
+    const saved = loadJson<{ endRow?: number | null } | null>(STORAGE_DATASET_RANGE, null);
+    return typeof saved?.endRow === 'number' && saved.endRow >= 1 ? saved.endRow : null;
+  });
+  // Undo history keyed by "YYYY-MM::employeeId" -> stack of previous EmployeeMonthlySheet snapshots (or undefined if cleared)
+  const [undoStacks, setUndoStacks] = useState<
+    Record<string, (EmployeeMonthlySheet | undefined)[]>
+  >({});
+
+  const dataSetInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_EMPLOYEES, JSON.stringify(employees));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [employees]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings));
+    } catch {
+      // Ignore
+    }
+  }, [settings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_DATASET_RANGE,
+        JSON.stringify({ startRow: dataSetStartRow, endRow: dataSetEndRow })
+      );
+    } catch {
+      // Ignore
+    }
+  }, [dataSetStartRow, dataSetEndRow]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_SHEETS, JSON.stringify(sheetsByMonth));
+    } catch {
+      // Ignore
+    }
+  }, [sheetsByMonth]);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 3400);
+  };
+
+  const monthKey = getMonthKey(year, month);
+  const activeMonthSheets = useMemo(
+    () => sheetsByMonth[monthKey] || {},
+    [sheetsByMonth, monthKey]
+  );
+
+  const summaries = useMemo(
+    () =>
+      employees.map((emp) =>
+        computeEmployeeAttendance(
+          emp,
+          activeMonthSheets[emp.id],
+          month,
+          year,
+          settings
+        )
+      ),
+    [employees, activeMonthSheets, month, year, settings]
+  );
+
+  const hasUnsavedWorkspaceChanges = useMemo(() => {
+    if (employees.length === 0 && Object.keys(activeMonthSheets).length === 0) {
+      return false;
+    }
+    const matching = historyItems.filter((h) => h.month === month && h.year === year);
+    if (matching.length === 0) return true;
+    const currentEmployeesJson = JSON.stringify(employees);
+    const currentSheetsJson = JSON.stringify(activeMonthSheets);
+    return !matching.some(
+      (h) =>
+        JSON.stringify(h.employees) === currentEmployeesJson &&
+        JSON.stringify(h.monthSheets) === currentSheetsJson
+    );
+  }, [historyItems, month, year, employees, activeMonthSheets]);
+
+  const commitHistoryItems = (
+    updater: (prev: ReportHistorySnapshot[]) => ReportHistorySnapshot[]
+  ) => {
+    setHistoryItems((prev) => {
+      const next = updater(prev);
+      const { saved, storedItems } = saveReportHistory(next);
+      if (!saved) {
+        showToast('Browser storage is full — delete older history entries or export a JSON backup.');
+      }
+      return storedItems;
+    });
+  };
+
+  const handleSaveNewSnapshot = (
+    title: string,
+    note = '',
+    options?: {
+      autoSaved?: boolean;
+      targetMonth?: number;
+      targetYear?: number;
+      silent?: boolean;
+    }
+  ) => {
+    const targetM = options?.targetMonth ?? month;
+    const targetY = options?.targetYear ?? year;
+    const targetKey = getMonthKey(targetY, targetM);
+    const targetMonthSheets = sheetsByMonth[targetKey] || {};
+    const targetSummaries =
+      targetM === month && targetY === year
+        ? summaries
+        : employees.map((emp) =>
+            computeEmployeeAttendance(
+              emp,
+              targetMonthSheets[emp.id],
+              targetM,
+              targetY,
+              settings
+            )
+          );
+
+    const snapshot = createReportHistorySnapshot({
+      title,
+      note,
+      autoSaved: options?.autoSaved,
+      month: targetM,
+      year: targetY,
+      employees,
+      monthSheets: targetMonthSheets,
+      summaries: targetSummaries,
+      settings,
+      dataSetStartRow,
+      dataSetEndRow,
+    });
+
+    if (options?.autoSaved) {
+      const todayPrefix = snapshot.createdAt.slice(0, 10);
+      commitHistoryItems((prev) => {
+        const existingIdx = prev.findIndex(
+          (item) =>
+            item.autoSaved &&
+            item.month === targetM &&
+            item.year === targetY &&
+            item.title === snapshot.title &&
+            item.createdAt.slice(0, 10) === todayPrefix
+        );
+        if (existingIdx !== -1) {
+          const updated: ReportHistorySnapshot = {
+            ...snapshot,
+            id: prev[existingIdx].id,
+            createdAt: prev[existingIdx].createdAt,
+          };
+          return [updated, ...prev.filter((_, idx) => idx !== existingIdx)];
+        }
+        return [snapshot, ...prev];
+      });
+    } else {
+      commitHistoryItems((prev) => [snapshot, ...prev]);
+      if (targetM === month && targetY === year) {
+        setActiveHistoryId(snapshot.id);
+      }
+      if (!options?.silent) {
+        showToast(`Saved "${snapshot.title}" to Report History`);
+      }
+    }
+  };
+
+  const handleUpdateLoadedSnapshot = (id: string) => {
+    const existing = historyItems.find((h) => h.id === id);
+    if (!existing) return;
+    const updatedStats = buildHistoryStats(summaries);
+    const now = new Date().toISOString();
+    commitHistoryItems((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              month,
+              year,
+              updatedAt: now,
+              employees: JSON.parse(JSON.stringify(employees)) as SchoolEmployee[],
+              monthSheets: JSON.parse(JSON.stringify(activeMonthSheets)) as Record<
+                string,
+                EmployeeMonthlySheet
+              >,
+              settingsSnapshot: {
+                ...(JSON.parse(JSON.stringify(settings)) as SchoolSettings),
+                schoolLogoDataUrl: undefined,
+              },
+              dataSetStartRow,
+              dataSetEndRow,
+              stats: updatedStats,
+            }
+          : item
+      )
+    );
+    showToast(`Updated saved snapshot "${existing.title}"`);
+  };
+
+  const handleRestoreSnapshot = (
+    snapshot: ReportHistorySnapshot,
+    destination: DtrAppSection,
+    saveCurrentFirst: boolean
+  ) => {
+    if (saveCurrentFirst && (employees.length > 0 || Object.keys(activeMonthSheets).length > 0)) {
+      handleSaveNewSnapshot(
+        `${MONTH_NAMES[month - 1]} ${year} — Auto-backup before opening history`,
+        '',
+        { silent: true }
+      );
+    }
+
+    const snapKey = getMonthKey(snapshot.year, snapshot.month);
+    const restoredEmployees = JSON.parse(
+      JSON.stringify(snapshot.employees)
+    ) as SchoolEmployee[];
+    const restoredSheets = JSON.parse(
+      JSON.stringify(snapshot.monthSheets || {})
+    ) as Record<string, EmployeeMonthlySheet>;
+
+    setMonth(snapshot.month);
+    setYear(snapshot.year);
+    setEmployees(restoredEmployees);
+    setActiveWorksheetEmployeeId(restoredEmployees[0]?.id || '');
+    setDataSetStartRow(snapshot.dataSetStartRow || 5);
+    setDataSetEndRow(snapshot.dataSetEndRow ?? null);
+    setSheetsByMonth((prev) => ({
+      ...prev,
+      [snapKey]: restoredSheets,
+    }));
+    setSettings((prev) => ({
+      ...prev,
+      ...snapshot.settingsSnapshot,
+      schoolLogoDataUrl:
+        snapshot.settingsSnapshot.schoolLogoDataUrl || prev.schoolLogoDataUrl,
+      holidaysByMonth: {
+        ...(prev.holidaysByMonth || {}),
+        ...(snapshot.settingsSnapshot.holidaysByMonth || {}),
+      },
+    }));
+    setUndoStacks({});
+    setActiveHistoryId(snapshot.id);
+    setPdfTargetEmployeeId(null);
+    setSection(destination);
+    showToast(
+      `Loaded "${snapshot.title}" (${MONTH_NAMES[snapshot.month - 1]} ${snapshot.year}) for review & editing`
+    );
+  };
+
+  const handleUpdateSnapshotMeta = (id: string, title: string, note: string) => {
+    const now = new Date().toISOString();
+    commitHistoryItems((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? { ...item, title, note: note || undefined, updatedAt: now }
+          : item
+      )
+    );
+    showToast('Updated report title & notes');
+  };
+
+  const handleDuplicateSnapshot = (id: string) => {
+    const src = historyItems.find((h) => h.id === id);
+    if (!src) return;
+    const now = new Date().toISOString();
+    const copy = JSON.parse(JSON.stringify(src)) as ReportHistorySnapshot;
+    copy.id = `hist_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    copy.title = `${src.title} (Copy)`;
+    copy.autoSaved = false;
+    copy.createdAt = now;
+    copy.updatedAt = now;
+    commitHistoryItems((prev) => [copy, ...prev]);
+    showToast(`Duplicated "${src.title}"`);
+  };
+
+  const handleDeleteSnapshot = (id: string) => {
+    commitHistoryItems((prev) => prev.filter((item) => item.id !== id));
+    if (activeHistoryId === id) setActiveHistoryId(null);
+    showToast('Removed entry from Report History');
+  };
+
+  const handleImportHistorySnapshots = (imported: ReportHistorySnapshot[]) => {
+    commitHistoryItems((prev) => {
+      const seen = new Set(prev.map((i) => i.id));
+      const fresh = imported.filter((i) => !seen.has(i.id));
+      return [...fresh, ...prev].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+    });
+    showToast(`Imported ${imported.length} report snapshot${imported.length === 1 ? '' : 's'} into History`);
+  };
+
+  const handleImportDataSetFile = async (
+    file: File,
+    options?: { stayOnPage?: boolean }
+  ): Promise<{ ok: true; message: string } | { ok: false; error: string }> => {
+    try {
+      const result = await importDataSetFromExcel(file, settings.defaultPeraAca, {
+        startRow: dataSetStartRow,
+        endRow: dataSetEndRow,
+      });
+      setEmployees(result.employees);
+      setActiveWorksheetEmployeeId(result.employees[0]?.id || '');
+      const msg = `Loaded ${result.employees.length} employees from "${result.sheetFound}" (rows ${result.startRowUsed}–${result.endRowUsed})`;
+      showToast(msg);
+      if (!options?.stayOnPage) {
+        setSection('dataset');
+      }
+      return { ok: true, message: msg };
+    } catch (err) {
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : 'Could not read DataSet sheet from that Excel file.';
+      showToast(errMsg);
+      return { ok: false, error: errMsg };
+    }
+  };
+
+  const handleDataSetFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setDsModalOpen(true);
+    setDsModalBusy(true);
+    setDsModalSummary(null);
+    setDsModalStatus(`Reading "${file.name}" and updating Form 7 & MPWRS...`);
+    const result = await handleImportDataSetFile(file);
+    setDsModalBusy(false);
+    if (result.ok) {
+      setDsModalSummary({
+        type: 'success',
+        headline: result.message,
+        detail: 'Employee worksheets, Form 7, and MPWRS have been updated.',
+      });
+    } else {
+      setDsModalSummary({
+        type: 'error',
+        headline: 'Could not import DataSet file',
+        detail: result.error,
+      });
+    }
+  };
+
+  const handleLogout = async () => {
+    await logoutAdmin();
+    setAuthAuthenticated(false);
+    setAdminUsername('');
+    setSection('dashboard');
+    setMobileMenuOpen(false);
+  };
+
+  const handleApplyParsedDtrs = (
+    items: {
+      employeeId: string;
+      fileName: string;
+      record: ParsedDtrRecordFromApi;
+    }[],
+    options?: { stayOnImport?: boolean }
+  ) => {
+    // Snapshot existing sheets so accidental PDF imports can also be undone
+    setUndoStacks((prevStacks) => {
+      const nextStacks = { ...prevStacks };
+      for (const item of items) {
+        const targetMonth =
+          item.record.month >= 1 && item.record.month <= 12
+            ? item.record.month
+            : month;
+        const targetYear =
+          item.record.year >= 2000 && item.record.year <= 2100
+            ? item.record.year
+            : year;
+        const key = getMonthKey(targetYear, targetMonth);
+        const stackKey = `${key}::${item.employeeId}`;
+        const existingSheet = sheetsByMonth[key]?.[item.employeeId];
+        const snapshot = existingSheet
+          ? (JSON.parse(JSON.stringify(existingSheet)) as EmployeeMonthlySheet)
+          : undefined;
+        nextStacks[stackKey] = [...(nextStacks[stackKey] || []), snapshot].slice(-30);
+      }
+      return nextStacks;
+    });
+
+    setSheetsByMonth((prev) => {
+      const next = { ...prev };
+      for (const item of items) {
+        const targetMonth = item.record.month >= 1 && item.record.month <= 12
+          ? item.record.month
+          : month;
+        const targetYear = item.record.year >= 2000 && item.record.year <= 2100
+          ? item.record.year
+          : year;
+        const key = getMonthKey(targetYear, targetMonth);
+        const existingMonth = { ...(next[key] || {}) };
+        const existingSheet = existingMonth[item.employeeId];
+
+        // Replace previous entries completely so leftover schedule-fill times never mix with actual PDF timestamps
+        const nextEntries: Record<number, DailyAttendanceEntry> = {};
+
+        for (const row of item.record.entries) {
+          if (row.day < 1 || row.day > 31) continue;
+          const remarkUpper = (row.rawRemark || '').trim().toUpperCase();
+          if (remarkUpper === 'SATURDAY' || remarkUpper === 'SUNDAY') continue;
+          nextEntries[row.day] = {
+            day: row.day,
+            amIn: normalizeTimeString(row.amIn),
+            amOut: normalizeTimeString(row.amOut),
+            pmIn: normalizeTimeString(row.pmIn),
+            pmOut: normalizeTimeString(row.pmOut),
+            rawRemark: row.rawRemark || '',
+            excuseType: 'none',
+          };
+        }
+
+        existingMonth[item.employeeId] = {
+          employeeId: item.employeeId,
+          month: targetMonth,
+          year: targetYear,
+          entries: nextEntries,
+          reasonOverride: existingSheet?.reasonOverride || '',
+          divisionAction: existingSheet?.divisionAction || 'n/a',
+          sourceFileName: item.fileName,
+          importedAt: new Date().toISOString(),
+        };
+        next[key] = existingMonth;
+      }
+      return next;
+    });
+
+    // Auto-select Month and Year based on the uploaded DTR(s) (most common period for multi-file batches)
+    const periodCounts = new Map<string, { m: number; y: number; count: number }>();
+    for (const item of items) {
+      const m =
+        item.record.month >= 1 && item.record.month <= 12
+          ? item.record.month
+          : month;
+      const y =
+        item.record.year >= 2000 && item.record.year <= 2100
+          ? item.record.year
+          : year;
+      const key = `${y}-${m}`;
+      const existing = periodCounts.get(key);
+      if (existing) existing.count += 1;
+      else periodCounts.set(key, { m, y, count: 1 });
+    }
+    let detectedMonth = month;
+    let detectedYear = year;
+    let bestCount = -1;
+    for (const entry of periodCounts.values()) {
+      if (entry.count > bestCount) {
+        bestCount = entry.count;
+        detectedMonth = entry.m;
+        detectedYear = entry.y;
+      }
+    }
+    const periodChanged = detectedMonth !== month || detectedYear !== year;
+    if (periodChanged) {
+      setMonth(detectedMonth);
+      setYear(detectedYear);
+    }
+
+    const periodPrefix = periodChanged
+      ? `Switched to ${MONTH_NAMES[detectedMonth - 1]} ${detectedYear} · `
+      : '';
+
+    if (items.length === 1 && !options?.stayOnImport) {
+      const targetEmp = employees.find((e) => e.id === items[0].employeeId);
+      const punchedDays = items[0].record.entries.filter(
+        (r) => r.amIn || r.amOut || r.pmIn || r.pmOut
+      ).length;
+      setActiveWorksheetEmployeeId(items[0].employeeId);
+      setPdfTargetEmployeeId(null);
+      setSection('worksheets');
+      showToast(
+        `${periodPrefix}Loaded ${punchedDays} day(s) of actual timestamps from ${items[0].fileName} into ${targetEmp?.sheetTabName || 'worksheet'}`
+      );
+    } else {
+      showToast(
+        `${periodPrefix}Loaded actual timestamps for ${items.length} employee${items.length === 1 ? '' : 's'} into their worksheets`
+      );
+    }
+  };
+
+  const pushUndoSnapshot = (employeeId: string, targetMonthKey = monthKey) => {
+    const stackKey = `${targetMonthKey}::${employeeId}`;
+    const existingSheet = sheetsByMonth[targetMonthKey]?.[employeeId];
+    const snapshot = existingSheet
+      ? (JSON.parse(JSON.stringify(existingSheet)) as EmployeeMonthlySheet)
+      : undefined;
+    setUndoStacks((prev) => {
+      const curr = prev[stackKey] || [];
+      const next = [...curr, snapshot].slice(-30);
+      return { ...prev, [stackKey]: next };
+    });
+  };
+
+  const handleUndoWorksheetEdit = (employeeId: string) => {
+    const stackKey = `${monthKey}::${employeeId}`;
+    const stack = undoStacks[stackKey];
+    if (!stack || stack.length === 0) return;
+    const previous = stack[stack.length - 1];
+    setUndoStacks((prev) => ({
+      ...prev,
+      [stackKey]: (prev[stackKey] || []).slice(0, -1),
+    }));
+    setSheetsByMonth((prev) => {
+      const mSheets = { ...(prev[monthKey] || {}) };
+      if (previous) {
+        mSheets[employeeId] = previous;
+      } else {
+        delete mSheets[employeeId];
+      }
+      return { ...prev, [monthKey]: mSheets };
+    });
+    showToast('Undid last worksheet change');
+  };
+
+  const handleUpdateDayEntry = (
+    employeeId: string,
+    day: number,
+    patch: Partial<DailyAttendanceEntry>
+  ) => {
+    pushUndoSnapshot(employeeId);
+    setSheetsByMonth((prev) => {
+      const mSheets = { ...(prev[monthKey] || {}) };
+      const existingSheet = mSheets[employeeId] || {
+        employeeId,
+        month,
+        year,
+        entries: {},
+        reasonOverride: '',
+        divisionAction: 'n/a',
+      };
+      const existingDay: DailyAttendanceEntry = existingSheet.entries[day] || {
+        day,
+        amIn: '',
+        amOut: '',
+        pmIn: '',
+        pmOut: '',
+        rawRemark: '',
+        excuseType: 'none',
+      };
+      mSheets[employeeId] = {
+        ...existingSheet,
+        entries: {
+          ...existingSheet.entries,
+          [day]: { ...existingDay, ...patch },
+        },
+      };
+      return { ...prev, [monthKey]: mSheets };
+    });
+  };
+
+  const handleUpdateReason = (employeeId: string, reason: string) => {
+    setSheetsByMonth((prev) => {
+      const mSheets = { ...(prev[monthKey] || {}) };
+      const existingSheet = mSheets[employeeId] || {
+        employeeId,
+        month,
+        year,
+        entries: {},
+        reasonOverride: '',
+        divisionAction: 'NONE',
+      };
+      mSheets[employeeId] = { ...existingSheet, reasonOverride: reason };
+      return { ...prev, [monthKey]: mSheets };
+    });
+  };
+
+  const handleUpdateDivisionAction = (employeeId: string, action: string) => {
+    setSheetsByMonth((prev) => {
+      const mSheets = { ...(prev[monthKey] || {}) };
+      const existingSheet = mSheets[employeeId] || {
+        employeeId,
+        month,
+        year,
+        entries: {},
+        reasonOverride: '',
+        divisionAction: 'NONE',
+      };
+      mSheets[employeeId] = { ...existingSheet, divisionAction: action };
+      return { ...prev, [monthKey]: mSheets };
+    });
+  };
+
+  const handleUpdateStatusNote = (
+    employeeId: string,
+    note: PersonnelStatusNote | undefined
+  ) => {
+    setSheetsByMonth((prev) => {
+      const mSheets = { ...(prev[monthKey] || {}) };
+      const existingSheet = mSheets[employeeId] || {
+        employeeId,
+        month,
+        year,
+        entries: {},
+        reasonOverride: '',
+        divisionAction: 'NONE',
+      };
+      mSheets[employeeId] = { ...existingSheet, statusNote: note };
+      return { ...prev, [monthKey]: mSheets };
+    });
+    showToast(
+      note
+        ? 'Updated merged MPWRS status note'
+        : 'Removed MPWRS status note'
+    );
+  };
+
+  const handleUpdateSchoolAssignment = (
+    employeeId: string,
+    schoolAssignment: string
+  ) => {
+    setSheetsByMonth((prev) => {
+      const mSheets = { ...(prev[monthKey] || {}) };
+      const existingSheet = mSheets[employeeId] || {
+        employeeId,
+        month,
+        year,
+        entries: {},
+        reasonOverride: '',
+        divisionAction: 'NONE',
+      };
+      mSheets[employeeId] = { ...existingSheet, schoolAssignment };
+      return { ...prev, [monthKey]: mSheets };
+    });
+  };
+
+  const handleFillFromSchedule = (employeeId: string) => {
+    const emp = employees.find((e) => e.id === employeeId);
+    if (!emp) return;
+    pushUndoSnapshot(employeeId);
+    const daysCount = getDaysInMonth(year, month);
+    const holidays = new Set((settings.holidaysByMonth[monthKey] || []).map((h) => h.day));
+    const entries: Record<number, DailyAttendanceEntry> = {};
+
+    for (let d = 1; d <= daysCount; d++) {
+      const wk = getWeekdayKey(new Date(year, month - 1, d).getDay());
+      if (!wk || holidays.has(d)) continue;
+      const s = emp.schedule[wk];
+      entries[d] = {
+        day: d,
+        amIn: s.amIn,
+        amOut: s.amOut,
+        pmIn: s.pmIn,
+        pmOut: s.pmOut,
+        rawRemark: '',
+        excuseType: 'none',
+      };
+    }
+
+    setSheetsByMonth((prev) => ({
+      ...prev,
+      [monthKey]: {
+        ...(prev[monthKey] || {}),
+        [employeeId]: {
+          employeeId,
+          month,
+          year,
+          entries,
+          reasonOverride: 'NONE',
+          divisionAction: 'n/a',
+          sourceFileName: 'Filled from schedule',
+        },
+      },
+    }));
+    showToast(`Filled ${emp.sheetTabName} with on-time schedule`);
+  };
+
+  const handleClearWorksheet = (employeeId: string) => {
+    pushUndoSnapshot(employeeId);
+    setSheetsByMonth((prev) => {
+      const mSheets = { ...(prev[monthKey] || {}) };
+      delete mSheets[employeeId];
+      return { ...prev, [monthKey]: mSheets };
+    });
+    showToast('Cleared employee worksheet logs');
+  };
+
+  const handleClearAllLogs = () => {
+    setSheetsByMonth((prev) => ({ ...prev, [monthKey]: {} }));
+    showToast(`Cleared all DTR logs for ${MONTH_NAMES[month - 1]} ${year}`);
+  };
+
+  const handleClearRoster = () => {
+    setEmployees([]);
+    setActiveWorksheetEmployeeId('');
+    setPdfTargetEmployeeId(null);
+    setSheetsByMonth({});
+    setUndoStacks({});
+    showToast('Cleared employee roster and worksheets');
+  };
+
+  const handleUpsertEmployee = (emp: SchoolEmployee) => {
+    setEmployees((prev) => {
+      const exists = prev.some((e) => e.id === emp.id);
+      return exists ? prev.map((e) => (e.id === emp.id ? emp : e)) : [...prev, emp];
+    });
+    showToast(`Saved ${emp.name} to DataSet`);
+  };
+
+  const handleDeleteEmployee = (id: string) => {
+    setEmployees((prev) => prev.filter((e) => e.id !== id));
+    showToast('Removed employee from DataSet');
+  };
+
+  const handleExportWorkbook = () => {
+    exportDepEdWorkbook(summaries, activeMonthSheets, settings, month, year);
+    handleSaveNewSnapshot(
+      `${MONTH_NAMES[month - 1]} ${year} — Full Payroll Workbook`,
+      'Auto-saved on Excel export',
+      { autoSaved: true, silent: true }
+    );
+    showToast(`Exported Form7_DTR_Report_${MONTH_NAMES[month - 1]}_${year}.xlsx`);
+  };
+
+  const handleExportForm7AndMpwrs = (hideNoneForMpwrs = false) => {
+    exportForm7AndMpwrsExcel(summaries, settings, month, year, hideNoneForMpwrs);
+    handleSaveNewSnapshot(
+      `${MONTH_NAMES[month - 1]} ${year} — Form 7 & MPWRS`,
+      'Auto-saved on Excel export',
+      { autoSaved: true, silent: true }
+    );
+    showToast(`Exported Form7_MPWRS_${MONTH_NAMES[month - 1]}_${year}.xlsx`);
+  };
+
+  const currentNav = NAV_ITEMS.find((n) => n.id === section) || NAV_ITEMS[0];
+  const currentGroup =
+    NAV_GROUPS.find((g) => g.items.some((i) => i.id === section)) || NAV_GROUPS[0];
+  const recordedCount = summaries.filter((s) => s.hasAnyDtrLog).length;
+  const safeLogo = isSafeRasterLogoDataUrl(settings.schoolLogoDataUrl)
+    ? settings.schoolLogoDataUrl
+    : null;
+
+  if (authChecking) {
+    return (
+      <div className="app-canvas-bg flex min-h-screen flex-col items-center justify-center gap-3 text-[var(--app-ink-secondary)]">
+        <Loader2 className="h-6 w-6 animate-spin text-teal-700 dark:text-[#7fd4b8]" />
+        <div className="text-xs font-medium">Checking administrator session...</div>
+      </div>
+    );
+  }
+
+  if (!authAuthenticated) {
+    return (
+      <AdminLoginView
+        settings={settings}
+        needsSetup={authNeedsSetup}
+        configuredViaEnv={adminConfiguredViaEnv}
+        theme={theme}
+        onChangeTheme={setTheme}
+        onAuthenticated={({
+          username,
+          configuredViaEnv,
+          hasSecurityQuestions: hasSQ,
+        }) => {
+          setAdminUsername(username);
+          setAdminConfiguredViaEnv(configuredViaEnv);
+          setHasSecurityQuestions(hasSQ);
+          setAuthNeedsSetup(false);
+          setAuthAuthenticated(true);
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="app-canvas-bg flex h-screen overflow-hidden text-[var(--app-ink)] print:h-auto print:overflow-visible">
+      {/* Hidden DataSet Excel input */}
+      <input
+        ref={dataSetInputRef}
+        type="file"
+        accept=".xlsx,.xlsm,.xls,.csv"
+        onChange={handleDataSetFileChange}
+        className="hidden"
+      />
+
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="no-print fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[2px] lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Cloth-Bound Deep Pine Sidebar */}
+      <aside
+        className={`no-print fixed inset-y-0 left-0 z-40 flex h-full w-64 shrink-0 flex-col border-r border-[var(--app-sidebar-border)] bg-[var(--app-sidebar)] text-[var(--app-sidebar-ink)] transition-transform duration-200 lg:static lg:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--app-sidebar-border)] px-5">
+          <button
+            type="button"
+            onClick={() => {
+              setSection('dashboard');
+              setMobileMenuOpen(false);
+            }}
+            className="flex min-w-0 items-center gap-2.5 text-left"
+          >
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#2e6b59] text-[#eef7f3] shadow-xs">
+              {safeLogo ? (
+                <img
+                  src={safeLogo}
+                  alt={`${settings.schoolName} logo`}
+                  className="h-full w-full bg-white object-contain p-0.5"
+                />
+              ) : (
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  className="h-4.5 w-4.5"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="4" y="3" width="16" height="18" rx="2" />
+                  <line x1="8" y1="8" x2="16" y2="8" />
+                  <line x1="8" y1="12.5" x2="13" y2="12.5" />
+                  <line x1="8" y1="17" x2="15" y2="17" />
+                </svg>
+              )}
+            </div>
+            <div className="min-w-0 leading-tight">
+              <div className="text-[13.5px] font-bold tracking-tight text-[#f2f7f4]">
+                Payroll Reports Generator
+              </div>
+              <div className="text-[10.5px] font-medium text-[var(--app-sidebar-muted)]">
+                DTR, Form 7 &amp; MPWRS
+              </div>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="rounded-md p-1 text-[var(--app-sidebar-muted)] hover:bg-[var(--app-sidebar-hover)] hover:text-[#f2f7f4] lg:hidden"
+            aria-label="Close navigation"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.title}>
+              <div className="mb-0.5 px-3 text-[10px] font-semibold tracking-wider text-[var(--app-sidebar-muted)] uppercase">
+                {group.title}
+              </div>
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = section === item.id;
+                  const countText =
+                    item.id === 'dataset' && employees.length > 0
+                      ? `${employees.length}`
+                      : item.id === 'worksheets' && employees.length > 0
+                      ? `${recordedCount}/${employees.length}`
+                      : item.id === 'history' && historyItems.length > 0
+                      ? `${historyItems.length}`
+                      : null;
+
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (item.id !== 'import-dtr') setPdfTargetEmployeeId(null);
+                        setSection(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`group flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-[12.5px] transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[var(--app-sidebar-active)] font-semibold text-[var(--app-sidebar-ink-active)]'
+                          : 'font-medium text-[var(--app-sidebar-ink)] hover:bg-[var(--app-sidebar-hover)] hover:text-[#f2f7f4]'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <Icon
+                          className={`h-4 w-4 shrink-0 transition-colors ${
+                            active
+                              ? 'text-[#7fd4b8]'
+                              : 'text-[var(--app-sidebar-muted)] group-hover:text-[#c7ded5]'
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {countText && (
+                        <span
+                          className={`font-mono text-[11px] tabular-nums ${
+                            active ? 'text-[#9ce0ca]' : 'text-[var(--app-sidebar-muted)]'
+                          }`}
+                        >
+                          {countText}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <div className="shrink-0 space-y-2 border-t border-[var(--app-sidebar-border)] bg-black/15 px-4 py-2.5 text-xs">
+          {!isDesktopShell && !isInstalled && isInstallable && (
+            <button
+              type="button"
+              onClick={() => void installStandaloneApp()}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#2e6b59] px-3 py-1.5 text-[11px] font-semibold text-[#f2f7f4] transition-colors hover:bg-[#377e69]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Install Standalone App
+            </button>
+          )}
+
+          {/* Offline / Online Connection Switch */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-[var(--app-sidebar-muted)]">
+              Internet
+            </span>
+            <div className="inline-flex items-center rounded-lg bg-black/25 p-0.5">
+              <button
+                type="button"
+                onClick={() => setConnectionMode('offline')}
+                aria-pressed={connectionMode === 'offline'}
+                title="Work offline using local storage & local PDF parsing"
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  connectionMode === 'offline'
+                    ? 'bg-amber-700 text-[#fff8eb]'
+                    : 'text-[var(--app-sidebar-muted)] hover:text-[#d7e6df]'
+                }`}
+              >
+                <WifiOff className="h-3 w-3" />
+                Offline
+              </button>
+              <button
+                type="button"
+                onClick={() => setConnectionMode('online')}
+                aria-pressed={connectionMode === 'online'}
+                title="Connect online for emailing employees, scanning photo DTRs, and software updates"
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  connectionMode === 'online'
+                    ? 'bg-[var(--app-sidebar-active)] text-[#f2f7f4]'
+                    : 'text-[var(--app-sidebar-muted)] hover:text-[#d7e6df]'
+                }`}
+              >
+                <Wifi className="h-3 w-3" />
+                {browserOnline ? 'Online' : 'No Signal'}
+              </button>
+            </div>
+          </div>
+
+          {/* Eye-Comfort Theme Switch */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-[var(--app-sidebar-muted)]">
+              Appearance
+            </span>
+            <div className="inline-flex items-center rounded-lg bg-black/25 p-0.5">
+              <button
+                type="button"
+                onClick={() => setTheme('day')}
+                aria-pressed={theme === 'day'}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  theme === 'day'
+                    ? 'bg-[var(--app-sidebar-active)] text-[#f2f7f4]'
+                    : 'text-[var(--app-sidebar-muted)] hover:text-[#d7e6df]'
+                }`}
+              >
+                <Sun className="h-3 w-3" />
+                Day
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('dusk')}
+                aria-pressed={theme === 'dusk'}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  theme === 'dusk'
+                    ? 'bg-[var(--app-sidebar-active)] text-[#f2f7f4]'
+                    : 'text-[var(--app-sidebar-muted)] hover:text-[#d7e6df]'
+                }`}
+              >
+                <Moon className="h-3 w-3" />
+                Dusk
+              </button>
+            </div>
+          </div>
+
+          <div className="border-t border-white/10 pt-2">
+            <div className="truncate font-semibold text-[#e8f2ed]">
+              {settings.schoolName}
+            </div>
+            <div className="mt-0.5 text-[var(--app-sidebar-muted)] tabular-nums">
+              Station {settings.stationCode} · {employees.length} staff
+            </div>
+            <div className="mt-0.5 font-mono text-[11px] text-[#9cb8ab] tabular-nums">
+              {MONTH_NAMES[month - 1]} {year}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
+            <div className="min-w-0">
+              <div className="text-[10px] tracking-wider text-[var(--app-sidebar-muted)] uppercase">
+                Administrator
+              </div>
+              <div className="truncate font-mono text-[11px] font-semibold text-[#e8f2ed]">
+                {adminUsername || 'admin'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-[#dceae3] transition-colors hover:bg-rose-900/50 hover:text-white"
+            >
+              <LogOut className="h-3 w-3" />
+              Sign out
+            </button>
+          </div>
+
+          <div className="border-t border-white/10 pt-1.5 text-center text-[10px] text-[var(--app-sidebar-muted)]">
+            Developed by <span className="font-medium text-[#b5cdc2]">Sir El Interino</span>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden print:overflow-visible">
+        <header className="no-print flex h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--app-border)] bg-[var(--app-topbar)] px-4 backdrop-blur-md sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded-md p-1.5 text-[var(--app-ink-secondary)] hover:bg-slate-200/70 dark:hover:bg-white/10 lg:hidden"
+              aria-label="Open navigation"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="flex min-w-0 items-center gap-2 text-sm whitespace-nowrap">
+              <span className="hidden text-[var(--app-ink-muted)] sm:inline">
+                {currentGroup.title}
+              </span>
+              <span className="hidden text-[var(--app-ink-muted)] opacity-50 sm:inline">
+                /
+              </span>
+              <h1 className="truncate font-semibold text-[var(--app-ink)]">
+                {currentNav.label}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="hidden font-mono text-xs font-medium text-[var(--app-ink-muted)] tabular-nums md:inline">
+              {MONTH_NAMES[month - 1]} {year}
+            </span>
+            <span className="hidden h-4 w-px bg-[var(--app-border)] md:inline" />
+            <button
+              type="button"
+              onClick={() => {
+                if (activeHistoryId) {
+                  handleUpdateLoadedSnapshot(activeHistoryId);
+                } else {
+                  handleSaveNewSnapshot(
+                    `${MONTH_NAMES[month - 1]} ${year} — Payroll Report`
+                  );
+                }
+              }}
+              disabled={employees.length === 0 && recordedCount === 0}
+              title={
+                activeHistoryId
+                  ? 'Save changes back to loaded history snapshot'
+                  : 'Save current period snapshot to Report History'
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs font-medium text-[var(--app-ink-secondary)] transition-colors hover:border-teal-600/50 hover:text-[var(--app-ink)] disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <Save className="h-3.5 w-3.5 text-teal-700 dark:text-[#7fd4b8]" />
+              <span className="hidden md:inline">
+                {activeHistoryId ? 'Update History' : 'Save History'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPdfTargetEmployeeId(null);
+                setSection('import-dtr');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs font-medium text-[var(--app-ink-secondary)] transition-colors hover:border-teal-600/50 hover:text-[var(--app-ink)] whitespace-nowrap shrink-0"
+            >
+              <FileUp className="h-3.5 w-3.5 text-[var(--app-ink-muted)]" />
+              <span className="hidden sm:inline">Import DTRs</span>
+              <span className="sm:hidden">Import</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportWorkbook}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-[#f3faf7] transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Export Excel</span>
+              <span className="sm:hidden">Export</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="min-h-0 flex-1 overflow-y-auto print:overflow-visible">
+          <div className="mx-auto w-full max-w-[1440px] p-4 sm:p-6 lg:px-8 lg:py-7">
+            {section === 'dashboard' && (
+              <DashboardView
+                settings={settings}
+                summaries={summaries}
+                month={month}
+                year={year}
+                dataSetStartRow={dataSetStartRow}
+                dataSetEndRow={dataSetEndRow}
+                effectiveOnline={effectiveOnline}
+                onSwitchOnline={() => setConnectionMode('online')}
+                onChangeMonthYear={(m, y) => {
+                  setMonth(m);
+                  setYear(y);
+                }}
+                onNavigate={(sec) => {
+                  if (sec !== 'import-dtr') setPdfTargetEmployeeId(null);
+                  setSection(sec);
+                }}
+                onOpenWorksheet={(empId) => {
+                  setActiveWorksheetEmployeeId(empId);
+                  setSection('worksheets');
+                }}
+                onOpenReport={(tab) => {
+                  setSection(REPORT_TAB_TO_SECTION[tab]);
+                }}
+                onExportForm7AndMpwrs={() => handleExportForm7AndMpwrs(false)}
+                onExportWorkbook={handleExportWorkbook}
+                onTriggerDataSetUpload={() => dataSetInputRef.current?.click()}
+                onImportDataSetFile={handleImportDataSetFile}
+                onApplyParsedDtrs={handleApplyParsedDtrs}
+                onClearAllLogs={handleClearAllLogs}
+                onClearRoster={handleClearRoster}
+                onToast={showToast}
+              />
+            )}
+
+            {section === 'import-dtr' && (
+              <ImportDtrView
+                employees={employees}
+                settings={settings}
+                month={month}
+                year={year}
+                preselectedEmployeeId={pdfTargetEmployeeId}
+                effectiveOnline={effectiveOnline}
+                onSwitchOnline={() => setConnectionMode('online')}
+                onApplyRecords={handleApplyParsedDtrs}
+                onOpenWorksheet={(empId) => {
+                  setActiveWorksheetEmployeeId(empId);
+                  setSection('worksheets');
+                }}
+              />
+            )}
+
+            {section === 'worksheets' && (
+              <EmployeeWorksheetView
+                summaries={summaries}
+                activeEmployeeId={activeWorksheetEmployeeId}
+                settings={settings}
+                month={month}
+                year={year}
+                onSelectEmployee={setActiveWorksheetEmployeeId}
+                onUpdateDayEntry={handleUpdateDayEntry}
+                onUpdateReason={handleUpdateReason}
+                onApplyParsedDtr={handleApplyParsedDtrs}
+                onFillFromSchedule={handleFillFromSchedule}
+                onClearWorksheet={handleClearWorksheet}
+                undoCount={(undoStacks[`${monthKey}::${activeWorksheetEmployeeId}`] || []).length}
+                onUndo={handleUndoWorksheetEdit}
+                onNavigate={(sec) => {
+                  if (sec !== 'import-dtr') setPdfTargetEmployeeId(null);
+                  setSection(sec);
+                }}
+              />
+            )}
+
+            {section === 'dataset' && (
+              <DataSetView
+                employees={employees}
+                defaultPeraAca={settings.defaultPeraAca}
+                dataSetStartRow={dataSetStartRow}
+                dataSetEndRow={dataSetEndRow}
+                onChangeRowRange={(s, e) => {
+                  setDataSetStartRow(s);
+                  setDataSetEndRow(e);
+                }}
+                onTriggerDataSetUpload={() => dataSetInputRef.current?.click()}
+                onUpsertEmployee={handleUpsertEmployee}
+                onDeleteEmployee={handleDeleteEmployee}
+                onClearRoster={handleClearRoster}
+              />
+            )}
+
+            {REPORT_SECTION_TO_TAB[section] && (
+              <ReportsView
+                summaries={summaries}
+                settings={settings}
+                month={month}
+                year={year}
+                activeTab={REPORT_SECTION_TO_TAB[section]!}
+                onUpdateCause={handleUpdateReason}
+                onUpdateDivisionAction={handleUpdateDivisionAction}
+                onUpdateStatusNote={handleUpdateStatusNote}
+                onExportSingleReport={(tab, hideNone) => {
+                  exportSingleReportExcel(tab, summaries, settings, month, year, hideNone);
+                  handleSaveNewSnapshot(
+                    `${MONTH_NAMES[month - 1]} ${year} — ${tab.replace('_', ' ').toUpperCase()}`,
+                    'Auto-saved on Excel export',
+                    { autoSaved: true, silent: true }
+                  );
+                  showToast(`Exported ${tab.replace('_', '-').toUpperCase()} Excel file`);
+                }}
+                onExportForm7AndMpwrs={handleExportForm7AndMpwrs}
+                onExportWorkbook={handleExportWorkbook}
+              />
+            )}
+
+            {(section === 'jhs-transmittal' || section === 'shs-transmittal') && (
+              <TransmittalView
+                summaries={summaries}
+                settings={settings}
+                month={month}
+                year={year}
+                group={section === 'jhs-transmittal' ? 'JHS' : 'SHS'}
+                onUpdateSchoolAssignment={handleUpdateSchoolAssignment}
+                onExportSingleTransmittal={(grp) => {
+                  exportSingleTransmittalExcel(grp, summaries, settings, month, year);
+                  handleSaveNewSnapshot(
+                    `${MONTH_NAMES[month - 1]} ${year} — ${grp} Transmittal`,
+                    'Auto-saved on Excel export',
+                    { autoSaved: true, silent: true }
+                  );
+                  showToast(`Exported ${grp} Transmittal Excel file`);
+                }}
+                onExportBothTransmittals={() => {
+                  exportBothTransmittalsExcel(summaries, settings, month, year);
+                  handleSaveNewSnapshot(
+                    `${MONTH_NAMES[month - 1]} ${year} — JHS & SHS Transmittals`,
+                    'Auto-saved on Excel export',
+                    { autoSaved: true, silent: true }
+                  );
+                  showToast(`Exported Transmittal_JHS_SHS_${MONTH_NAMES[month - 1]}_${year}.xlsx`);
+                }}
+                onExportWorkbook={handleExportWorkbook}
+              />
+            )}
+
+            {section === 'history' && (
+              <HistoryView
+                historyItems={historyItems}
+                activeHistoryId={activeHistoryId}
+                hasUnsavedWorkspaceChanges={hasUnsavedWorkspaceChanges}
+                month={month}
+                year={year}
+                summaries={summaries}
+                settings={settings}
+                sheetsByMonth={sheetsByMonth}
+                onSaveNewSnapshot={(title, note) => handleSaveNewSnapshot(title, note)}
+                onUpdateLoadedSnapshot={handleUpdateLoadedSnapshot}
+                onDetachLoadedSnapshot={() => {
+                  setActiveHistoryId(null);
+                  showToast('Detached from saved snapshot');
+                }}
+                onRestoreSnapshot={handleRestoreSnapshot}
+                onUpdateSnapshotMeta={handleUpdateSnapshotMeta}
+                onDuplicateSnapshot={handleDuplicateSnapshot}
+                onDeleteSnapshot={handleDeleteSnapshot}
+                onImportHistorySnapshots={handleImportHistorySnapshots}
+                onSwitchMonthYear={(m, y, dest) => {
+                  setMonth(m);
+                  setYear(y);
+                  setActiveHistoryId(null);
+                  if (dest) setSection(dest);
+                  showToast(`Switched active period to ${MONTH_NAMES[m - 1]} ${y}`);
+                }}
+                onSaveMonthPeriodSnapshot={(m, y) => {
+                  handleSaveNewSnapshot(
+                    `${MONTH_NAMES[m - 1]} ${y} — Payroll Report`,
+                    '',
+                    { targetMonth: m, targetYear: y }
+                  );
+                }}
+                onToast={showToast}
+              />
+            )}
+
+            {section === 'settings' && (
+              <SettingsView
+                settings={settings}
+                month={month}
+                year={year}
+                adminUsername={adminUsername}
+                adminConfiguredViaEnv={adminConfiguredViaEnv}
+                hasSecurityQuestions={hasSecurityQuestions}
+                connectionMode={connectionMode}
+                effectiveOnline={effectiveOnline}
+                browserOnline={browserOnline}
+                appVersion={appVersion}
+                isDesktopShell={isDesktopShell}
+                isInstalled={isInstalled}
+                isInstallable={isInstallable}
+                isIOS={isIOS}
+                onChangeConnectionMode={setConnectionMode}
+                onInstallApp={installStandaloneApp}
+                onUpdateSettings={setSettings}
+                onSecurityQuestionsSaved={() => setHasSecurityQuestions(true)}
+              />
+            )}
+          </div>
+        </main>
+      </div>
+
+      <UploadProgressModal
+        open={dsModalOpen}
+        isBusy={dsModalBusy}
+        title="Uploading DataSet Excel"
+        statusText={dsModalStatus}
+        countLabel="Reading workbook sheets and schedules..."
+        summary={dsModalSummary}
+        onDismiss={() => {
+          setDsModalOpen(false);
+          setDsModalSummary(null);
+        }}
+      />
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print fixed right-5 bottom-5 z-50 flex max-w-md items-center gap-2.5 rounded-xl border border-[#2a4239] bg-[#1a2c25] px-4 py-3 text-xs font-medium text-[#edf5f1] shadow-xl"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#7fd4b8]" />
+          <span className="leading-snug">{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "LedgerScript",
+  "description": "Upload Excel or CSV payroll sheets, map columns, customize pay rules and deductions, export processed workbooks and payslips, and generate matching Python, Google Apps Script, Node.js, or Excel formula scripts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
