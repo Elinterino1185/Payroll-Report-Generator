@@ -470,7 +470,7 @@ app.get("/api/health", (_req, res) => {
 });
 app.get("/api/app/version", (_req, res) => {
   res.status(200).json({
-    version: "1.0.1",
+    version: "1.0.2",
     appName: "Payroll Reports Generator",
     releasedAt: "2026-12-25",
     cloudOcrAvailable: Boolean(process.env.GEMINI_API_KEY)
