@@ -1,0 +1,37 @@
+name: Build Windows One-Click Installer
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install root dependencies
+        run: npm install
+
+      - name: Install desktop packager dependencies
+        working-directory: desktop
+        run: npm install
+
+      - name: Build one-click Windows .exe installer
+        working-directory: desktop
+        run: npm run build:win
+
+      - name: Upload Windows One-Click Installer (.exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Payroll-Reports-Generator-Windows-Installer
+          path: desktop/release/*.exe

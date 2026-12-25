@@ -1,30 +1,14 @@
-# Building the Windows Standalone Installer (.exe)
+# One-Click Windows Installer Guide
 
-**Payroll Reports Generator** works in two standalone ways:
+The Windows setup (`Payroll Reports Generator Setup 1.0.0.exe`) is configured as a **one-click installer**: double-clicking the `.exe` installs the app automatically, adds Desktop & Start Menu shortcuts, and opens **Payroll Reports Generator** offline without a browser.
 
-1. **Instant Browser-Free Standalone App (Ready Now)**
-   - Click **Install Standalone App** in the sidebar or **School Settings**, or choose your browser's **Install** menu option.
-   - Launches in its own desktop window with no browser address bar and caches files locally for offline work.
+## Option A — Build Automatically on GitHub (No Terminal Needed)
+1. Push your project to GitHub using the **GitHub** icon at the top right of AI Studio.
+2. Open your repository on **github.com** and go to the **Actions** tab.
+3. Wait ~2–3 minutes for **Build Windows One-Click Installer** to finish (or click **Run workflow**).
+4. Download **Payroll-Reports-Generator-Windows-Installer** at the bottom of the workflow summary and unzip it to get your `.exe`.
 
-2. **Native Windows `.exe` Setup Installer (NSIS)**
-   The `desktop/` folder packages the application with Electron + `electron-builder` into a standard `Payroll Reports Generator Setup 1.0.0.exe` installer for Windows 10/11 (offline Desktop & Start Menu shortcuts, zero browser needed).
-
-## Steps on a Windows PC (with Node.js 20+ installed)
-
-```bash
-# 1. Install root dependencies
-npm install
-
-# 2. Install desktop packager dependencies
-cd desktop
-npm install
-
-# 3. Build the Windows .exe installer
-npm run build:win
-```
-
-The installer `.exe` is generated inside `desktop/release/`.
-
-### Notes on Offline vs. Online Mode
-- **Offline**: DataSet Excel upload, text-based Form 48 PDF DTR import, Employee Worksheets, JHS/SHS Form 7, JHS/SHS MPWRS, JHS/SHS Transmittals, Excel downloads, and PDF printing all run locally with no internet.
-- **Online**: Switch **Internet** to **Online** in the sidebar or **School Settings** when emailing employees via Gmail, scanning photo/image-only DTRs, or checking for software updates.
+## Option B — Build on Your Windows PC (Double-Click)
+1. Download/unzip the project on a Windows PC with Node.js 20+ installed (`nodejs.org`).
+2. Double-click **`Build_Windows_Installer.bat`** in the main folder.
+3. When finished, the `desktop\release\` folder opens automatically with your `.exe` installer inside.
