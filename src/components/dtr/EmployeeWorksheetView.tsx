@@ -51,8 +51,10 @@ interface EmployeeWorksheetViewProps {
   settings: SchoolSettings;
   month: number;
   year: number;
+  otherPeriodsWithDtrs?: { month: number; year: number; count: number; hasActiveEmp?: boolean }[];
   effectiveOnline?: boolean;
   onSelectEmployee: (employeeId: string) => void;
+  onChangeMonthYear?: (month: number, year: number) => void;
   onUpdateDayEntry: (
     employeeId: string,
     day: number,
@@ -141,8 +143,10 @@ export function EmployeeWorksheetView({
   settings,
   month,
   year,
+  otherPeriodsWithDtrs = [],
   effectiveOnline = true,
   onSelectEmployee,
+  onChangeMonthYear,
   onUpdateDayEntry,
   onUpdateReason,
   onApplyParsedDtr,
@@ -479,11 +483,40 @@ export function EmployeeWorksheetView({
             <h2 className="mt-0.5 text-lg font-bold tracking-tight text-[var(--app-ink)]">
               {active.employee.name}
             </h2>
-            <div className="mt-0.5 text-xs text-[var(--app-ink-secondary)]">
-              For the Month of{' '}
-              <strong className="underline decoration-[var(--app-border)] underline-offset-2 text-[var(--app-ink)]">
-                {MONTH_NAMES[month - 1]} {year}
-              </strong>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--app-ink-secondary)]">
+              <span>For the Month of</span>
+              {onChangeMonthYear ? (
+                <div className="inline-flex items-center overflow-hidden rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]">
+                  <select
+                    value={month}
+                    aria-label="Worksheet month"
+                    onChange={(e) => onChangeMonthYear(Number(e.target.value), year)}
+                    className="border-r border-[var(--app-border)] bg-transparent px-2 py-0.5 text-xs font-semibold text-[var(--app-ink)] focus:outline-none"
+                  >
+                    {MONTH_NAMES.map((m, idx) => (
+                      <option key={m} value={idx + 1} className="bg-[var(--app-surface)] text-[var(--app-ink)]">
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={year}
+                    aria-label="Worksheet year"
+                    onChange={(e) => onChangeMonthYear(month, Number(e.target.value))}
+                    className="bg-transparent px-2 py-0.5 font-mono text-xs font-semibold text-[var(--app-ink)] tabular-nums focus:outline-none"
+                  >
+                    {[2024, 2025, 2026, 2027, 2028].map((y) => (
+                      <option key={y} value={y} className="bg-[var(--app-surface)] text-[var(--app-ink)]">
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <strong className="underline decoration-[var(--app-border)] underline-offset-2 text-[var(--app-ink)]">
+                  {MONTH_NAMES[month - 1]} {year}
+                </strong>
+              )}
             </div>
             <div className="mt-1.5 text-[11px]">
               {isImporting ? (
@@ -500,9 +533,27 @@ export function EmployeeWorksheetView({
                   Actual DTR loaded: {active.sourceFileName}
                 </span>
               ) : (
-                <span className="text-[var(--app-ink-muted)]">
-                  No PDF DTR uploaded yet for this month.
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[var(--app-ink-muted)]">
+                    No PDF DTR uploaded yet for this month.
+                  </span>
+                  {onChangeMonthYear && otherPeriodsWithDtrs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeMonthYear(
+                          otherPeriodsWithDtrs[0].month,
+                          otherPeriodsWithDtrs[0].year
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-teal-700/35 bg-teal-50/80 px-2 py-0.5 text-[11px] font-semibold text-teal-900 hover:bg-teal-100/80 dark:border-teal-500/40 dark:bg-[#193028] dark:text-[#b7e8d6]"
+                    >
+                      Switch to {MONTH_NAMES[otherPeriodsWithDtrs[0].month - 1]}{' '}
+                      {otherPeriodsWithDtrs[0].year} ({otherPeriodsWithDtrs[0].count} DTR
+                      {otherPeriodsWithDtrs[0].count === 1 ? '' : 's'})
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>

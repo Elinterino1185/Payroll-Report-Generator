@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -8,13 +8,17 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  FileCheck2,
   FileUp,
   Loader2,
+  Search,
   Trash2,
   WifiOff,
   X,
 } from 'lucide-react';
 import {
+  ComputedEmployeeSummary,
+  Department,
   ParsedDtrRecordFromApi,
   SchoolEmployee,
   SchoolSettings,
@@ -31,6 +35,7 @@ import {
 import {
   computeEmployeeAttendance,
   FLEX_DEFAULTS,
+  formatDHM,
   formatHM,
   formatPHP,
   formatTime12h,
@@ -51,9 +56,11 @@ interface DisregardedDtrItem {
 
 interface ImportDtrViewProps {
   employees: SchoolEmployee[];
+  summaries?: ComputedEmployeeSummary[];
   settings: SchoolSettings;
   month: number;
   year: number;
+  otherPeriodsWithDtrs?: { month: number; year: number; count: number }[];
   preselectedEmployeeId?: string | null;
   effectiveOnline?: boolean;
   onSwitchOnline?: () => void;
@@ -69,13 +76,21 @@ interface ImportDtrViewProps {
   onOpenWorksheet?: (employeeId: string) => void;
 }
 
-
+type ReportStatusFilter =
+  | 'uploaded'
+  | 'all'
+  | 'deductions'
+  | 'incomplete'
+  | 'ontime'
+  | 'missing';
 
 export function ImportDtrView({
   employees,
+  summaries = [],
   settings,
   month,
   year,
+  otherPeriodsWithDtrs = [],
   preselectedEmployeeId,
   effectiveOnline = true,
   onSwitchOnline,
@@ -94,7 +109,66 @@ export function ImportDtrView({
   const [uploadModalSummary, setUploadModalSummary] = useState<UploadModalSummary | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [reportFilter, setReportFilter] = useState<ReportStatusFilter>('uploaded');
+  const [reportDept, setReportDept] = useState<'all' | Department>('all');
+  const [reportSearch, setReportSearch] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const reportStats = useMemo(() => {
+    const uploaded = summaries.filter((s) => s.hasAnyDtrLog);
+    const missing = summaries.length - uploaded.length;
+    const withDeductions = uploaded.filter((s) => s.totalDedMins > 0).length;
+    const incomplete = uploaded.filter(
+      (s) => s.totalDedMins === 0 && s.incompleteDates.length > 0
+    ).length;
+    const onTime = uploaded.filter(
+      (s) => s.totalDedMins === 0 && s.incompleteDates.length === 0
+    ).length;
+    const totalDedMins = uploaded.reduce((sum, s) => sum + s.totalDedMins, 0);
+    const totalEstDed = uploaded.reduce(
+      (sum, s) => sum + s.estimatedSalaryDeduction,
+      0
+    );
+    return {
+      total: summaries.length,
+      uploaded: uploaded.length,
+      missing,
+      withDeductions,
+      incomplete,
+      onTime,
+      totalDedMins,
+      totalEstDed,
+    };
+  }, [summaries]);
+
+  const filteredReportRows = useMemo(() => {
+    const q = reportSearch.trim().toLowerCase();
+    return summaries.filter((s) => {
+      if (reportDept !== 'all' && s.employee.department !== reportDept) return false;
+      if (reportFilter === 'uploaded' && !s.hasAnyDtrLog) return false;
+      if (reportFilter === 'missing' && s.hasAnyDtrLog) return false;
+      if (reportFilter === 'deductions' && (!s.hasAnyDtrLog || s.totalDedMins <= 0)) return false;
+      if (
+        reportFilter === 'incomplete' &&
+        (!s.hasAnyDtrLog || s.totalDedMins > 0 || s.incompleteDates.length === 0)
+      ) {
+        return false;
+      }
+      if (
+        reportFilter === 'ontime' &&
+        (!s.hasAnyDtrLog || s.totalDedMins > 0 || s.incompleteDates.length > 0)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        s.employee.name.toLowerCase().includes(q) ||
+        s.employee.sheetTabName.toLowerCase().includes(q) ||
+        s.employee.empNo.toLowerCase().includes(q) ||
+        (s.sourceFileName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [summaries, reportFilter, reportDept, reportSearch]);
 
   const toggleExpanded = (id: string) => {
     setExpandedIds((prev) => {
@@ -473,7 +547,7 @@ export function ImportDtrView({
           <div>
             <h2 className="text-base font-semibold text-[var(--app-ink)]">Import PDF DTRs</h2>
             <p className="mt-0.5 text-sm text-[var(--app-ink-secondary)]">
-              Upload one or multiple Form 48 / biometric DTR PDFs. Actual AM/PM timestamps are immediately placed into each matched employee&apos;s worksheet fields (left copy only for two-up DTRs), and unmatched readable DTRs stay in the queue below so you can assign them manually.
+              Upload one or multiple Form 48 / biometric DTR PDFs. Only DTRs matching employees in your DataSet roster are loaded, and the month and year switch automatically to match the uploaded files.
             </p>
           </div>
           {preselectedEmployeeId && (
@@ -1048,6 +1122,320 @@ export function ImportDtrView({
           </div>
         </div>
       )}
+
+      {/* Persistent Report of Uploaded DTRs for the Active Period */}
+      <div className="overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)]">
+        <div className="flex flex-col justify-between gap-3 border-b border-[var(--app-border)] px-5 py-4 lg:flex-row lg:items-center">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <FileCheck2 className="h-4 w-4 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
+              <h3 className="text-[15px] font-semibold text-[var(--app-ink)]">
+                Uploaded DTRs Report
+              </h3>
+              <span className="font-mono text-xs font-medium text-[var(--app-ink-muted)] tabular-nums">
+                {reportStats.uploaded} / {reportStats.total} loaded
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-[var(--app-ink-muted)]">
+              Summary of DTRs recorded for{' '}
+              <span className="font-semibold text-[var(--app-ink-secondary)]">
+                {MONTH_NAMES[month - 1]} {year}
+              </span>
+              {reportStats.totalDedMins > 0 && (
+                <>
+                  {' '}· Total deductions:{' '}
+                  <span className="font-mono font-semibold text-rose-700 dark:text-[#e58c94] tabular-nums">
+                    {formatDHM(reportStats.totalDedMins, settings.minutesPerDay)}
+                  </span>{' '}
+                  ({formatPHP(reportStats.totalEstDed)})
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onChangeMonthYear && (
+              <div className="inline-flex items-center overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]">
+                <select
+                  value={month}
+                  aria-label="Report month"
+                  onChange={(e) => onChangeMonthYear(Number(e.target.value), year)}
+                  className="border-r border-[var(--app-border)] bg-transparent px-2.5 py-1.5 text-xs font-semibold text-[var(--app-ink)] focus:outline-none"
+                >
+                  {MONTH_NAMES.map((m, idx) => (
+                    <option key={m} value={idx + 1} className="bg-[var(--app-surface)] text-[var(--app-ink)]">
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={year}
+                  aria-label="Report year"
+                  onChange={(e) => onChangeMonthYear(month, Number(e.target.value))}
+                  className="bg-transparent px-2.5 py-1.5 font-mono text-xs font-semibold text-[var(--app-ink)] tabular-nums focus:outline-none"
+                >
+                  {[2024, 2025, 2026, 2027, 2028].map((y) => (
+                    <option key={y} value={y} className="bg-[var(--app-surface)] text-[var(--app-ink)]">
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--app-ink-muted)]" />
+              <input
+                type="text"
+                value={reportSearch}
+                onChange={(e) => setReportSearch(e.target.value)}
+                placeholder="Search name or file..."
+                className="w-44 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] py-1.5 pr-2.5 pl-8 text-xs text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Report KPI strip */}
+        {summaries.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/55 px-5 py-2.5">
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  { id: 'uploaded', label: 'Uploaded', count: reportStats.uploaded },
+                  { id: 'ontime', label: 'On Time', count: reportStats.onTime },
+                  { id: 'deductions', label: 'With Deductions', count: reportStats.withDeductions },
+                  { id: 'incomplete', label: 'Needs Review', count: reportStats.incomplete },
+                  { id: 'missing', label: 'Not Uploaded', count: reportStats.missing },
+                  { id: 'all', label: 'All Staff', count: reportStats.total },
+                ] as const
+              ).map((tab) => {
+                const active = reportFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setReportFilter(tab.id)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[var(--app-surface)] text-[var(--app-ink)] shadow-xs ring-1 ring-[var(--app-border)]'
+                        : 'text-[var(--app-ink-muted)] hover:bg-[var(--app-surface)]/60 hover:text-[var(--app-ink)]'
+                    }`}
+                  >
+                    {tab.label}{' '}
+                    <span className="ml-0.5 font-mono tabular-nums opacity-80">
+                      ({tab.count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="inline-flex items-center rounded-md bg-[var(--app-surface)] p-0.5 ring-1 ring-[var(--app-border)]">
+              {(['all', 'JHS', 'SHS', 'NTP'] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setReportDept(d)}
+                  className={`rounded px-2 py-0.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    reportDept === d
+                      ? 'bg-[var(--app-surface-muted)] text-[var(--app-ink)]'
+                      : 'text-[var(--app-ink-muted)] hover:text-[var(--app-ink)]'
+                  }`}
+                >
+                  {d === 'all' ? 'All' : d}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {summaries.length === 0 ? (
+          <div className="px-5 py-10 text-center text-xs text-[var(--app-ink-muted)]">
+            No employee roster loaded yet. Upload your DataSet Excel file first, then upload DTR PDFs to see the report here.
+          </div>
+        ) : filteredReportRows.length === 0 ? (
+          <div className="px-5 py-10 text-center text-xs text-[var(--app-ink-muted)]">
+            {reportStats.uploaded === 0 && reportFilter === 'uploaded' ? (
+              <div className="flex flex-col items-center gap-3">
+                <span>
+                  No DTRs uploaded for{' '}
+                  <strong className="text-[var(--app-ink-secondary)]">
+                    {MONTH_NAMES[month - 1]} {year}
+                  </strong>{' '}
+                  yet. Drop PDF files above, or switch the month/year selector.
+                </span>
+                {onChangeMonthYear && otherPeriodsWithDtrs.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {otherPeriodsWithDtrs.slice(0, 3).map((p) => (
+                      <button
+                        key={`${p.year}-${p.month}`}
+                        type="button"
+                        onClick={() => onChangeMonthYear(p.month, p.year)}
+                        className="rounded-md bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap"
+                      >
+                        View {MONTH_NAMES[p.month - 1]} {p.year} ({p.count} DTR
+                        {p.count === 1 ? '' : 's'})
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              'No employees match the selected filter or search.'
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 text-[11px] font-semibold text-[var(--app-ink-muted)]">
+                  <th className="px-5 py-2.5 whitespace-nowrap">Employee</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Dept</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Source File</th>
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">Days</th>
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">Abs.</th>
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">Late / UT</th>
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">D/HH/MM</th>
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">Est. Ded.</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Status</th>
+                  <th className="px-5 py-2.5 text-right whitespace-nowrap">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--app-border)]/70">
+                {filteredReportRows.map((row) => {
+                  const daysLogged = row.days.filter(
+                    (d) =>
+                      d.entry.amIn ||
+                      d.entry.amOut ||
+                      d.entry.pmIn ||
+                      d.entry.pmOut ||
+                      Boolean(d.entry.rawRemark)
+                  ).length;
+                  const hasDed = row.hasAnyDtrLog && row.totalDedMins > 0;
+                  const isIncomplete =
+                    row.hasAnyDtrLog && !hasDed && row.incompleteDates.length > 0;
+                  const lateUtMins = row.totalLateMins + row.totalUtMins;
+
+                  let statusText = 'Not uploaded';
+                  let statusClass = 'text-[var(--app-ink-muted)]';
+                  if (row.hasAnyDtrLog) {
+                    if (hasDed) {
+                      statusText = 'With deductions';
+                      statusClass = 'font-semibold text-rose-700 dark:text-[#e58c94]';
+                    } else if (isIncomplete) {
+                      statusText = `Needs review (${row.incompleteDates.length})`;
+                      statusClass = 'font-semibold text-amber-800 dark:text-[#ebd090]';
+                    } else {
+                      statusText = 'On time';
+                      statusClass = 'font-semibold text-teal-800 dark:text-[#7fd4b8]';
+                    }
+                  }
+
+                  const importedLabel = row.importedAt
+                    ? new Date(row.importedAt).toLocaleString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })
+                    : '';
+
+                  return (
+                    <tr
+                      key={row.employee.id}
+                      onClick={() => onOpenWorksheet?.(row.employee.id)}
+                      className={`transition-colors hover:bg-[var(--app-surface-muted)]/60 ${
+                        onOpenWorksheet ? 'cursor-pointer' : ''
+                      }`}
+                    >
+                      <td className="px-5 py-2.5">
+                        <div className="font-semibold text-[var(--app-ink)] whitespace-nowrap">
+                          {row.employee.name}
+                        </div>
+                        <div className="text-[11px] text-[var(--app-ink-muted)] whitespace-nowrap">
+                          {row.employee.sheetTabName}
+                          {row.employee.empNo ? ` · #${row.employee.empNo}` : ''}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-[11px] font-medium text-[var(--app-ink-secondary)] whitespace-nowrap">
+                        {row.employee.department}
+                      </td>
+                      <td className="px-3 py-2.5 max-w-[240px]">
+                        {row.hasAnyDtrLog ? (
+                          <div className="min-w-0">
+                            <div
+                              className="truncate font-mono text-[11px] text-[var(--app-ink-secondary)]"
+                              title={row.sourceFileName || 'Entered manually'}
+                            >
+                              {row.sourceFileName || 'Manual entry'}
+                            </div>
+                            {importedLabel && (
+                              <div className="text-[10px] text-[var(--app-ink-muted)] tabular-nums">
+                                {importedLabel}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[var(--app-ink-muted)]">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[var(--app-ink-secondary)]">
+                        {row.hasAnyDtrLog ? daysLogged : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[var(--app-ink)]">
+                        {row.hasAnyDtrLog
+                          ? row.totalAbsentDaysCount > 0
+                            ? `${row.totalAbsentDaysCount}d`
+                            : '0'
+                          : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[var(--app-ink)] whitespace-nowrap">
+                        {row.hasAnyDtrLog
+                          ? lateUtMins > 0
+                            ? formatHM(lateUtMins)
+                            : '0:00'
+                          : '—'}
+                      </td>
+                      <td
+                        className={`px-3 py-2.5 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                          hasDed
+                            ? 'text-rose-700 dark:text-[#e58c94]'
+                            : row.hasAnyDtrLog
+                            ? 'text-[var(--app-ink)]'
+                            : 'text-[var(--app-ink-muted)]'
+                        }`}
+                      >
+                        {row.hasAnyDtrLog ? row.totalDedFormatted : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[var(--app-ink-secondary)] whitespace-nowrap">
+                        {row.hasAnyDtrLog ? formatPHP(row.estimatedSalaryDeduction) : '—'}
+                      </td>
+                      <td className={`px-3 py-2.5 whitespace-nowrap ${statusClass}`}>
+                        {statusText}
+                      </td>
+                      <td className="px-5 py-2.5 text-right whitespace-nowrap">
+                        {onOpenWorksheet && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenWorksheet(row.employee.id);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1 text-[11px] font-semibold text-teal-800 transition-colors hover:border-teal-600/50 hover:bg-teal-50/70 dark:text-[#7fd4b8] dark:hover:bg-[#193028]"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            Open
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       <UploadProgressModal
         open={uploadModalOpen}

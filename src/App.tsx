@@ -428,6 +428,7 @@ export default function App() {
       setDataSetEndRow(state.dataSetEndRow);
     }
     if (state.sheetsByMonth && typeof state.sheetsByMonth === 'object') {
+      sheetsByMonthRef.current = state.sheetsByMonth;
       setSheetsByMonth(state.sheetsByMonth);
     }
     if (Array.isArray(state.history)) {
@@ -547,6 +548,34 @@ export default function App() {
       ),
     [employees, activeMonthSheets, month, year, settings]
   );
+
+  const otherPeriodsWithDtrs = useMemo(() => {
+    const validIds = new Set(employees.map((e) => e.id));
+    const list: { month: number; year: number; count: number; hasActiveEmp?: boolean }[] = [];
+    for (const [key, mSheets] of Object.entries(sheetsByMonth)) {
+      if (key === monthKey || !mSheets) continue;
+      const parts = key.split('-');
+      const y = Number(parts[0]);
+      const m = Number(parts[1]);
+      if (!y || !m || m < 1 || m > 12) continue;
+      let count = 0;
+      let hasActiveEmp = false;
+      for (const [empId, sheet] of Object.entries(mSheets)) {
+        if (validIds.size > 0 && !validIds.has(empId)) continue;
+        const hasLog = Object.values(sheet?.entries || {}).some(
+          (e) => e.amIn || e.amOut || e.pmIn || e.pmOut || e.rawRemark
+        );
+        if (hasLog) {
+          count += 1;
+          if (empId === activeWorksheetEmployeeId) hasActiveEmp = true;
+        }
+      }
+      if (count > 0) {
+        list.push({ month: m, year: y, count, hasActiveEmp });
+      }
+    }
+    return list.sort((a, b) => (b.year - a.year) || (b.month - a.month));
+  }, [sheetsByMonth, monthKey, employees, activeWorksheetEmployeeId]);
 
   const hasUnsavedWorkspaceChanges = useMemo(() => {
     if (employees.length === 0 && Object.keys(activeMonthSheets).length === 0) {
@@ -1697,6 +1726,23 @@ export default function App() {
               type="button"
               onClick={() => {
                 setPdfTargetEmployeeId(null);
+                setSection('history');
+              }}
+              title="Open Report History to restore a previously saved month or worksheet"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs font-medium text-[var(--app-ink-secondary)] transition-colors hover:border-teal-600/50 hover:text-[var(--app-ink)] whitespace-nowrap shrink-0"
+            >
+              <History className="h-3.5 w-3.5 text-[var(--app-ink-muted)]" />
+              <span className="hidden lg:inline">
+                Restore History{historyItems.length > 0 ? ` (${historyItems.length})` : ''}
+              </span>
+              <span className="lg:hidden">
+                History{historyItems.length > 0 ? ` (${historyItems.length})` : ''}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPdfTargetEmployeeId(null);
                 setSection('import-dtr');
               }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs font-medium text-[var(--app-ink-secondary)] transition-colors hover:border-teal-600/50 hover:text-[var(--app-ink)] whitespace-nowrap shrink-0"
@@ -1751,6 +1797,9 @@ export default function App() {
                 onApplyParsedDtrs={handleApplyParsedDtrs}
                 onClearAllLogs={handleClearAllLogs}
                 onClearRoster={handleClearRoster}
+                historyItems={historyItems}
+                otherPeriodsWithDtrs={otherPeriodsWithDtrs}
+                onRestoreSnapshot={handleRestoreSnapshot}
                 onToast={showToast}
               />
             )}
@@ -1758,9 +1807,11 @@ export default function App() {
             {section === 'import-dtr' && (
               <ImportDtrView
                 employees={employees}
+                summaries={summaries}
                 settings={settings}
                 month={month}
                 year={year}
+                otherPeriodsWithDtrs={otherPeriodsWithDtrs}
                 preselectedEmployeeId={pdfTargetEmployeeId}
                 effectiveOnline={effectiveOnline}
                 onSwitchOnline={() => setConnectionMode('online')}
@@ -1783,8 +1834,13 @@ export default function App() {
                 settings={settings}
                 month={month}
                 year={year}
+                otherPeriodsWithDtrs={otherPeriodsWithDtrs}
                 effectiveOnline={effectiveOnline}
                 onSelectEmployee={setActiveWorksheetEmployeeId}
+                onChangeMonthYear={(m, y) => {
+                  setMonth(m);
+                  setYear(y);
+                }}
                 onUpdateDayEntry={handleUpdateDayEntry}
                 onUpdateReason={handleUpdateReason}
                 onApplyParsedDtr={handleApplyParsedDtrs}

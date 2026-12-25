@@ -1,14 +1,16 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
   Download,
   FileCheck2,
   FileSpreadsheet,
   FileText,
   FileUp,
+  History,
   Loader2,
   Mail,
   RotateCcw,
@@ -22,6 +24,7 @@ import {
   Department,
   DtrAppSection,
   ParsedDtrRecordFromApi,
+  ReportHistorySnapshot,
   SchoolSettings,
 } from '../../types/dtr';
 import {
@@ -79,6 +82,13 @@ interface DashboardViewProps {
   ) => void;
   onClearAllLogs: () => void;
   onClearRoster: () => void;
+  historyItems?: ReportHistorySnapshot[];
+  otherPeriodsWithDtrs?: { month: number; year: number; count: number }[];
+  onRestoreSnapshot?: (
+    snapshot: ReportHistorySnapshot,
+    destination: DtrAppSection,
+    saveCurrentFirst: boolean
+  ) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -102,6 +112,9 @@ export function DashboardView({
   onApplyParsedDtrs,
   onClearAllLogs,
   onClearRoster,
+  historyItems = [],
+  otherPeriodsWithDtrs = [],
+  onRestoreSnapshot,
   onToast,
 }: DashboardViewProps) {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(
@@ -109,6 +122,32 @@ export function DashboardView({
   );
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmClearRoster, setConfirmClearRoster] = useState(false);
+  const [restoreMenuOpen, setRestoreMenuOpen] = useState(false);
+  const restoreMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!restoreMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (restoreMenuRef.current && !restoreMenuRef.current.contains(e.target as Node)) {
+        setRestoreMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRestoreMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [restoreMenuOpen]);
+
+  const sortedRestoreSnapshots = useMemo(() => {
+    const matching = historyItems.filter((h) => h.month === month && h.year === year);
+    const others = historyItems.filter((h) => h.month !== month || h.year !== year);
+    return { matching, others };
+  }, [historyItems, month, year]);
 
   // Email DTR modal state
   const [emailTargets, setEmailTargets] = useState<ComputedEmployeeSummary[] | null>(null);
@@ -436,12 +475,15 @@ export function DashboardView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="inline-flex items-center overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)]">
+          <div className="inline-flex items-center rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)]" aria-label="Select Period">
+            <span className="hidden rounded-l-lg border-r border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2.5 py-2 text-[11px] font-medium text-[var(--app-ink-muted)] sm:inline">
+              Period
+            </span>
             <select
               value={month}
               aria-label="Month"
               onChange={(e) => onChangeMonthYear(Number(e.target.value), year)}
-              className="border-r border-[var(--app-border)] bg-transparent px-3 py-2 text-xs font-semibold text-[var(--app-ink)] focus:bg-[var(--app-surface-muted)] focus:outline-none"
+              className="rounded-l-lg border-r border-[var(--app-border)] bg-transparent px-3 py-2 text-xs font-semibold text-[var(--app-ink)] focus:bg-[var(--app-surface-muted)] focus:outline-none sm:rounded-none"
             >
               {MONTH_NAMES.map((m, idx) => (
                 <option key={m} value={idx + 1} className="bg-[var(--app-surface)] text-[var(--app-ink)]">
@@ -453,7 +495,9 @@ export function DashboardView({
               value={year}
               aria-label="Year"
               onChange={(e) => onChangeMonthYear(month, Number(e.target.value))}
-              className="bg-transparent px-3 py-2 font-mono text-xs font-semibold text-[var(--app-ink)] tabular-nums focus:bg-[var(--app-surface-muted)] focus:outline-none"
+              className={`bg-transparent px-3 py-2 font-mono text-xs font-semibold text-[var(--app-ink)] tabular-nums focus:bg-[var(--app-surface-muted)] focus:outline-none ${
+                onRestoreSnapshot ? '' : 'rounded-r-lg'
+              }`}
             >
               {[2024, 2025, 2026, 2027, 2028].map((y) => (
                 <option key={y} value={y} className="bg-[var(--app-surface)] text-[var(--app-ink)]">
@@ -461,6 +505,86 @@ export function DashboardView({
                 </option>
               ))}
             </select>
+            {onRestoreSnapshot && (
+              <div ref={restoreMenuRef} className="relative border-l border-[var(--app-border)]">
+                <button
+                  type="button"
+                  onClick={() => setRestoreMenuOpen((v) => !v)}
+                  title="Restore a previously saved worksheet for this or another period"
+                  className="inline-flex items-center gap-1 rounded-r-lg px-2.5 py-2 text-xs font-semibold text-teal-800 transition-colors hover:bg-[var(--app-surface-muted)] dark:text-[#7fd4b8] whitespace-nowrap"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  <span>Restore</span>
+                  <ChevronDown className="h-3 w-3 opacity-70" />
+                </button>
+                {restoreMenuOpen && (
+                  <div className="absolute right-0 z-40 mt-1.5 w-80 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-xl">
+                    <div className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/70 px-3.5 py-2.5">
+                      <div className="text-xs font-semibold text-[var(--app-ink)]">
+                        Restore Previous Worksheet
+                      </div>
+                      <div className="text-[11px] text-[var(--app-ink-muted)]">
+                        Saves a backup of your current work first.
+                      </div>
+                    </div>
+                    <div className="max-h-72 overflow-y-auto divide-y divide-[var(--app-border)]/60">
+                      {historyItems.length === 0 ? (
+                        <div className="px-3.5 py-5 text-center text-xs text-[var(--app-ink-muted)]">
+                          No saved snapshots yet. Click <strong>Save History</strong> or export Excel to save one.
+                        </div>
+                      ) : (
+                        <>
+                          {sortedRestoreSnapshots.matching.length > 0 && (
+                            <div className="bg-teal-50/50 px-3 py-1.5 text-[10px] font-semibold tracking-wider text-teal-800 uppercase dark:bg-[#193028]/60 dark:text-[#7fd4b8]">
+                              {MONTH_NAMES[month - 1]} {year}
+                            </div>
+                          )}
+                          {[...sortedRestoreSnapshots.matching, ...sortedRestoreSnapshots.others]
+                            .slice(0, 8)
+                            .map((snap) => (
+                              <button
+                                key={snap.id}
+                                type="button"
+                                onClick={() => {
+                                  setRestoreMenuOpen(false);
+                                  onRestoreSnapshot(snap, 'worksheets', true);
+                                }}
+                                className="flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--app-surface-muted)]"
+                              >
+                                <div className="min-w-0">
+                                  <div className="truncate text-xs font-semibold text-[var(--app-ink)]">
+                                    {snap.title}
+                                  </div>
+                                  <div className="mt-0.5 text-[11px] text-[var(--app-ink-muted)]">
+                                    {MONTH_NAMES[snap.month - 1]} {snap.year} · {snap.employees.length} staff ·{' '}
+                                    {new Date(snap.updatedAt || snap.createdAt).toLocaleDateString()}
+                                  </div>
+                                </div>
+                                <span className="mt-0.5 shrink-0 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800 dark:bg-[#193028] dark:text-[#7fd4b8]">
+                                  Restore
+                                </span>
+                              </button>
+                            ))}
+                        </>
+                      )}
+                    </div>
+                    <div className="border-t border-[var(--app-border)] bg-[var(--app-surface-muted)]/40 px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRestoreMenuOpen(false);
+                          onNavigate('history');
+                        }}
+                        className="flex w-full items-center justify-center gap-1 rounded-md py-1 text-xs font-semibold text-teal-800 hover:bg-[var(--app-surface-muted)] dark:text-[#7fd4b8]"
+                      >
+                        Open Full Report History
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -556,6 +680,37 @@ export function DashboardView({
           </div>
         </div>
       </div>
+
+      {importedCount === 0 && otherPeriodsWithDtrs.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-3 text-xs text-teal-900 dark:border-teal-800 dark:bg-[#193028] dark:text-[#b7e8d6]">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
+            <span>
+              No DTRs recorded for <strong>{MONTH_NAMES[month - 1]} {year}</strong> yet, but{' '}
+              <strong>
+                {otherPeriodsWithDtrs[0].count} DTR{otherPeriodsWithDtrs[0].count === 1 ? '' : 's'}
+              </strong>{' '}
+              already exist under{' '}
+              <strong>
+                {MONTH_NAMES[otherPeriodsWithDtrs[0].month - 1]} {otherPeriodsWithDtrs[0].year}
+              </strong>
+              .
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {otherPeriodsWithDtrs.slice(0, 3).map((p) => (
+              <button
+                key={`${p.year}-${p.month}`}
+                type="button"
+                onClick={() => onChangeMonthYear(p.month, p.year)}
+                className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap"
+              >
+                View {MONTH_NAMES[p.month - 1]} {p.year} ({p.count})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 2-Step Upload Workflow Band */}
       <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
