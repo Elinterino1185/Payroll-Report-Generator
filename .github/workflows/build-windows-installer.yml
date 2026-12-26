@@ -28,6 +28,59 @@ jobs:
         working-directory: desktop
         run: npm install --legacy-peer-deps
 
+      - name: Auto-bump Desktop Version for In-App Auto-Updater
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $pkgPath = "desktop/package.json"
+          $pkg = Get-Content -Raw $pkgPath | ConvertFrom-Json
+
+          function Parse-SemVer($v) {
+            $clean = ($v -replace '^v', '').Trim()
+            if ($clean -match '^(\d+)\.(\d+)\.(\d+)') {
+              return @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
+            }
+            return @(1, 0, 2)
+          }
+
+          function Compare-SemVer($a, $b) {
+            for ($i = 0; $i -lt 3; $i++) {
+              if ($a[$i] -ne $b[$i]) { return $a[$i] - $b[$i] }
+            }
+            return 0
+          }
+
+          $localVer = Parse-SemVer $pkg.version
+          $bestVer = $localVer
+          $shouldBump = $false
+
+          $ErrorActionPreference = 'Continue'
+          $latestJson = gh release list --limit 10 --json tagName 2>$null
+          $exitCode = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+
+          if ($exitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($latestJson)) {
+            $releases = $latestJson | ConvertFrom-Json
+            foreach ($rel in $releases) {
+              $relVer = Parse-SemVer $rel.tagName
+              if ((Compare-SemVer $relVer $bestVer) -ge 0) {
+                $bestVer = $relVer
+                $shouldBump = $true
+              }
+            }
+          }
+
+          if ($shouldBump) {
+            $nextVer = "$($bestVer[0]).$($bestVer[1]).$($bestVer[2] + 1)"
+          } else {
+            $nextVer = "$($localVer[0]).$($localVer[1]).$($localVer[2])"
+          }
+
+          $pkg.version = $nextVer
+          $pkg | ConvertTo-Json -Depth 10 | Set-Content -Path $pkgPath -Encoding utf8
+          Write-Host "Resolved desktop build version: v$nextVer"
+
       - name: Build one-click Windows .exe installer
         shell: pwsh
         working-directory: desktop
@@ -51,9 +104,28 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ID: ${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           $pkg = Get-Content -Raw desktop/package.json | ConvertFrom-Json
           $tag = "v$($pkg.version)"
+          $shortSha = if ($env:COMMIT_SHA) { $env:COMMIT_SHA.Substring(0, [Math]::Min(7, $env:COMMIT_SHA.Length)) } else { "manual" }
+          $rawSubject = if ($env:COMMIT_MSG) { ($env:COMMIT_MSG -split "`n")[0].Trim() } else { "Windows installer build" }
+          $subject = $rawSubject.Substring(0, [Math]::Min(180, $rawSubject.Length))
+          $builtAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          $releaseUrl = "https://github.com/$($env:REPOSITORY)/releases/tag/$tag"
+
+          $notes = @(
+            "Automated Windows desktop build **$tag** (Build #$($env:RUN_NUMBER), ``$shortSha``)."
+            ""
+            "- $subject"
+            "- Built at: $builtAt"
+            "- Includes the latest one-click Windows installer (``.exe``) and auto-updater metadata."
+          ) -join "`n"
+
           $files = @(
             Get-ChildItem desktop/release/*.exe
             Get-ChildItem desktop/release/*.blockmap
@@ -67,10 +139,31 @@ jobs:
           $ErrorActionPreference = 'Stop'
 
           if (-not $releaseExists) {
-            gh release create $tag @files --title "Payroll Reports Generator $tag" --notes "Automated Windows desktop build ($tag)" --latest
+            gh release create $tag @files --title "Payroll Reports Generator $tag" --notes $notes --latest
           } else {
             gh release upload $tag @files --clobber
+            gh release edit $tag --title "Payroll Reports Generator $tag" --notes $notes --latest
           }
+
+          "RELEASE_VERSION=$($pkg.version)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "RELEASE_TITLE=Payroll Reports Generator $tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "RELEASE_SUMMARY=$subject" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "RELEASE_URL=$releaseUrl" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "RELEASE_BUILT_AT=$builtAt" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Push Release Note to In-App Notifications (optional Firestore sync)
+        if: success()
+        shell: bash
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          RUN_NUMBER: ${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "FIREBASE_SERVICE_ACCOUNT secret not configured; skipping direct Firestore write. Clients will still detect the new release automatically from GitHub Releases."
+            exit 0
+          fi
+          node scripts/publish-release-note.mjs
 
       - name: Upload Windows One-Click Installer (.exe)
         uses: actions/upload-artifact@v4

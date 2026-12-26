@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   CheckCircle2,
+  Download,
   HelpCircle,
   Inbox,
   KeyRound,
   Loader2,
   Lock,
   LogOut,
+  Paperclip,
   Pencil,
   Plus,
   RefreshCw,
@@ -36,6 +38,7 @@ import {
 import {
   deleteReleaseNote,
   deleteSupportQuery,
+  isSafeScreenshotDataUrl,
   isSafeUpdateUrl,
   listAllReleaseNotes,
   listSupportQueries,
@@ -144,6 +147,9 @@ function MotherConsoleContent({
   const [selectedQueryId, setSelectedQueryId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [replyBusy, setReplyBusy] = useState(false);
+  const [zoomedScreenshot, setZoomedScreenshot] = useState<{ src: string; name: string } | null>(
+    null
+  );
 
   // Release Notes state
   const [releases, setReleases] = useState<ReleaseNoteRecord[]>([]);
@@ -436,10 +442,29 @@ function MotherConsoleContent({
     try {
       await signInWithGoogle();
     } catch (err) {
-      setNotice({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Google sign-in was cancelled or failed.',
-      });
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this host';
+        setNotice({
+          type: 'err',
+          text: `This address (${host}) is not authorized for Google Sign-In yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, or install the updated desktop build that opens on localhost.`,
+        });
+      } else if (code === 'auth/popup-blocked') {
+        setNotice({
+          type: 'err',
+          text: 'The Google sign-in window was blocked. Please allow pop-ups and try again.',
+        });
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setNotice({
+          type: 'err',
+          text: 'Google sign-in was cancelled before finishing. Click Verify with Google to try again.',
+        });
+      } else {
+        setNotice({
+          type: 'err',
+          text: err instanceof Error ? err.message : 'Google sign-in was cancelled or failed.',
+        });
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -1243,8 +1268,14 @@ function MotherConsoleContent({
                               {item.senderName || 'Secondary User'}
                               {item.schoolName ? ` · ${item.schoolName}` : ''}
                             </div>
-                            <div className="mt-0.5 text-[10.5px] text-[var(--app-ink-muted)]">
-                              {formatDateTime(item.createdAt)}
+                            <div className="mt-0.5 flex items-center gap-2 text-[10.5px] text-[var(--app-ink-muted)]">
+                              <span>{formatDateTime(item.createdAt)}</span>
+                              {item.screenshotDataUrl && (
+                                <span className="inline-flex items-center gap-0.5 text-teal-700 dark:text-[#7fd4b8]">
+                                  <Paperclip className="h-2.5 w-2.5" />
+                                  Image
+                                </span>
+                              )}
                             </div>
                           </button>
                         );
@@ -1301,6 +1332,42 @@ function MotherConsoleContent({
                         <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] p-3 whitespace-pre-wrap leading-relaxed text-[var(--app-ink)]">
                           {selectedQuery.message}
                         </div>
+
+                        {selectedQuery.screenshotDataUrl &&
+                          isSafeScreenshotDataUrl(selectedQuery.screenshotDataUrl) && (
+                            <div className="rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] p-3">
+                              <div className="mb-2 flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--app-ink-secondary)]">
+                                  <Paperclip className="h-3.5 w-3.5 text-teal-700 dark:text-[#7fd4b8]" />
+                                  {selectedQuery.screenshotName || 'Attached screenshot'}
+                                </span>
+                                <a
+                                  href={selectedQuery.screenshotDataUrl}
+                                  download={selectedQuery.screenshotName || 'screenshot.jpg'}
+                                  className="inline-flex items-center gap-1 rounded border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1 text-[10.5px] font-medium text-[var(--app-ink)] hover:border-teal-600/50"
+                                >
+                                  <Download className="h-3 w-3" />
+                                  Download
+                                </a>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setZoomedScreenshot({
+                                    src: selectedQuery.screenshotDataUrl || '',
+                                    name: selectedQuery.screenshotName || 'Attached screenshot',
+                                  })
+                                }
+                                className="group block w-full overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)]/60"
+                              >
+                                <img
+                                  src={selectedQuery.screenshotDataUrl}
+                                  alt={selectedQuery.screenshotName || 'Attached screenshot'}
+                                  className="max-h-56 w-full object-contain transition-transform group-hover:scale-[1.01]"
+                                />
+                              </button>
+                            </div>
+                          )}
 
                         <div>
                           <label
@@ -1701,6 +1768,52 @@ function MotherConsoleContent({
           </>
         )}
       </div>
+      {zoomedScreenshot && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Screenshot preview"
+          onClick={(e) => {
+            e.stopPropagation();
+            setZoomedScreenshot(null);
+          }}
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-h-[90vh] max-w-[92vw] overflow-hidden rounded-xl border border-white/20 bg-[var(--app-surface)] shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-[var(--app-border)] px-4 py-2.5">
+              <span className="truncate text-xs font-semibold text-[var(--app-ink)]">
+                {zoomedScreenshot.name}
+              </span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={zoomedScreenshot.src}
+                  download={zoomedScreenshot.name || 'screenshot.jpg'}
+                  className="inline-flex items-center gap-1 rounded border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--app-ink)]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setZoomedScreenshot(null)}
+                  aria-label="Close screenshot preview"
+                  className="rounded-md p-1 text-[var(--app-ink-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <img
+              src={zoomedScreenshot.src}
+              alt={zoomedScreenshot.name}
+              className="max-h-[80vh] w-auto object-contain bg-black/5"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

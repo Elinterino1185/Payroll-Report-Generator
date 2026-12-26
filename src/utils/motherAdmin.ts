@@ -22,6 +22,11 @@ export const RELEASE_NOTES_COLLECTION = 'release_notes';
 
 export const SAFE_ID_REGEX = /^[a-zA-Z0-9_\-]+$/;
 export const SAFE_UPDATE_URL_REGEX = /^https?:\/\/[^\s]+$/;
+export const SAFE_SCREENSHOT_DATA_URL_REGEX =
+  /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+export const MAX_SCREENSHOT_DATA_URL_LEN = 350000;
+export const GITHUB_LATEST_RELEASE_API =
+  'https://api.github.com/repos/Elinterino1185/Payroll-Report-Generator/releases/latest';
 
 export type SupportQueryStatus = 'open' | 'replied' | 'closed';
 
@@ -38,6 +43,8 @@ export interface SupportQueryRecord {
   status: SupportQueryStatus;
   ownerReply: string;
   repliedBy: string;
+  screenshotDataUrl?: string;
+  screenshotName?: string;
   createdAt: string | null;
   updatedAt: string | null;
   repliedAt: string | null;
@@ -54,6 +61,7 @@ export interface LocalSentQuery {
   ownerReply: string;
   repliedAt: string | null;
   replySeen: boolean;
+  hasScreenshot?: boolean;
 }
 
 export interface ReleaseNoteRecord {
@@ -106,6 +114,15 @@ export function isSafeUpdateUrl(url: string): boolean {
   const clean = String(url || '').trim();
   if (!clean) return true;
   return clean.length <= 300 && SAFE_UPDATE_URL_REGEX.test(clean);
+}
+
+export function isSafeScreenshotDataUrl(url: string): boolean {
+  const clean = String(url || '').trim();
+  if (!clean) return true;
+  return (
+    clean.length <= MAX_SCREENSHOT_DATA_URL_LEN &&
+    SAFE_SCREENSHOT_DATA_URL_REGEX.test(clean)
+  );
 }
 
 export function normalizeHighlights(rawLines: string[]): string[] {
@@ -164,6 +181,8 @@ export async function submitSupportQuery(input: {
   senderEmail: string;
   schoolName: string;
   appVersion: string;
+  screenshotDataUrl?: string;
+  screenshotName?: string;
 }): Promise<LocalSentQuery> {
   const message = clampStr(input.message, 3000);
   if (!message) {
@@ -175,29 +194,44 @@ export async function submitSupportQuery(input: {
   const senderEmail = clampStr(input.senderEmail, 254);
   const schoolName = clampStr(input.schoolName, 150);
   const appVersion = clampStr(input.appVersion || '1.0.2', 32);
+  const rawScreenshot = String(input.screenshotDataUrl || '').trim();
+  if (rawScreenshot && !isSafeScreenshotDataUrl(rawScreenshot)) {
+    throw new Error(
+      'Screenshot attachment is invalid or too large. Please upload a PNG, JPG, WebP, or GIF image.'
+    );
+  }
+  const screenshotName = rawScreenshot
+    ? clampStr(String(input.screenshotName || 'screenshot.jpg').replace(/[^\w.\- ]+/g, '_'), 120)
+    : '';
 
   const queryId = `q_${createRandomToken(20)}`;
   const trackingKey = `rk_${createRandomToken(36)}`;
   const path = `${SUPPORT_QUERIES_COLLECTION}/${queryId}`;
 
+  const docPayload: Record<string, unknown> = {
+    queryId,
+    trackingKey,
+    category,
+    subject,
+    message,
+    senderName,
+    senderEmail,
+    schoolName,
+    appVersion,
+    status: 'open',
+    ownerReply: '',
+    repliedBy: '',
+    repliedAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (rawScreenshot) {
+    docPayload.screenshotDataUrl = rawScreenshot;
+    docPayload.screenshotName = screenshotName;
+  }
+
   try {
-    await setDoc(doc(db, SUPPORT_QUERIES_COLLECTION, queryId), {
-      queryId,
-      trackingKey,
-      category,
-      subject,
-      message,
-      senderName,
-      senderEmail,
-      schoolName,
-      appVersion,
-      status: 'open',
-      ownerReply: '',
-      repliedBy: '',
-      repliedAt: null,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, SUPPORT_QUERIES_COLLECTION, queryId), docPayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -213,6 +247,7 @@ export async function submitSupportQuery(input: {
     ownerReply: '',
     repliedAt: null,
     replySeen: true,
+    hasScreenshot: Boolean(rawScreenshot),
   };
   const existing = loadLocalSentQueries();
   saveLocalSentQueries([stub, ...existing]);
@@ -278,6 +313,7 @@ export async function listSupportQueries(maxCount = 100): Promise<SupportQueryRe
       const statusRaw = String(data.status || 'open');
       const status: SupportQueryStatus =
         statusRaw === 'replied' || statusRaw === 'closed' ? statusRaw : 'open';
+      const rawShot = typeof data.screenshotDataUrl === 'string' ? data.screenshotDataUrl : '';
       return {
         queryId: String(data.queryId || d.id),
         trackingKey: String(data.trackingKey || ''),
@@ -291,6 +327,8 @@ export async function listSupportQueries(maxCount = 100): Promise<SupportQueryRe
         status,
         ownerReply: String(data.ownerReply || ''),
         repliedBy: String(data.repliedBy || ''),
+        screenshotDataUrl: rawShot && isSafeScreenshotDataUrl(rawShot) ? rawShot : '',
+        screenshotName: String(data.screenshotName || ''),
         createdAt: formatTs(data.createdAt),
         updatedAt: formatTs(data.updatedAt),
         repliedAt: formatTs(data.repliedAt),
@@ -459,6 +497,74 @@ export async function listActiveReleaseNotes(maxCount = 10): Promise<ReleaseNote
   } catch {
     // Fail gracefully for secondary users if offline or rules temporarily unreachable
     return [];
+  }
+}
+
+export async function fetchLatestGitHubReleaseNote(): Promise<ReleaseNoteRecord | null> {
+  try {
+    const res = await fetch(GITHUB_LATEST_RELEASE_API, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      tag_name?: string;
+      name?: string;
+      body?: string;
+      html_url?: string;
+      published_at?: string;
+      updated_at?: string;
+      assets?: Array<{ updated_at?: string; browser_download_url?: string; name?: string }>;
+    };
+    const tag = String(data.tag_name || '').trim();
+    if (!tag) return null;
+    const version = tag.replace(/^v/i, '').slice(0, 32);
+    const bodyText = String(data.body || '').trim();
+    const lines = bodyText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const bulletLines = lines
+      .filter((l) => /^[-*•]\s+/.test(l))
+      .map((l) => l.replace(/^[-*•]\s+/, '').trim());
+    const buildMatch = bodyText.match(/Build #(\d+)/i);
+    const latestAssetStamp = Array.isArray(data.assets)
+      ? data.assets
+          .map((a) => String(a?.updated_at || ''))
+          .sort()
+          .pop() || ''
+      : '';
+    const stampSource = buildMatch
+      ? `b${buildMatch[1]}`
+      : (latestAssetStamp || String(data.published_at || '')).replace(/[^0-9]/g, '').slice(0, 12);
+    const slugTag = tag.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 24);
+    const id = `gh_${slugTag}${stampSource ? `_${stampSource}` : ''}`.slice(0, 64);
+
+    const summaryLine =
+      lines.find((l) => !/^[-*•]\s+/.test(l))?.replace(/\*\*/g, '') ||
+      `New Windows desktop release (${tag}) is now available.`;
+    const exeAsset = Array.isArray(data.assets)
+      ? data.assets.find((a) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.exe'))
+      : undefined;
+    const preferredUrl = String(exeAsset?.browser_download_url || data.html_url || '').trim();
+
+    return {
+      id,
+      version,
+      title: String(data.name || `Payroll Reports Generator ${tag}`).trim().slice(0, 120),
+      summary: summaryLine.slice(0, 600),
+      highlights: normalizeHighlights(
+        bulletLines.length > 0
+          ? bulletLines
+          : ['Click Download Update below to grab the latest Windows installer (.exe).']
+      ),
+      updateUrl: isSafeUpdateUrl(preferredUrl) ? preferredUrl : '',
+      active: true,
+      publishedBy: 'github-actions',
+      createdAt: data.published_at || null,
+      updatedAt: latestAssetStamp || data.updated_at || data.published_at || null,
+    };
+  } catch {
+    return null;
   }
 }
 

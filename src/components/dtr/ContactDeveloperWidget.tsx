@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
   Copy,
   ExternalLink,
+  ImagePlus,
   Inbox,
   Loader2,
   Mail,
   MessageSquare,
   Minus,
+  Paperclip,
   RefreshCw,
   Send,
+  Trash2,
   X,
 } from 'lucide-react';
 import { SchoolSettings } from '../../types/dtr';
@@ -24,9 +27,112 @@ import {
   loadLocalSentQueries,
   LocalSentQuery,
   markAllLocalRepliesSeen,
+  MAX_SCREENSHOT_DATA_URL_LEN,
   refreshLocalSentQueryReplies,
   submitSupportQuery,
 } from '../../utils/motherAdmin';
+
+const ALLOWED_SCREENSHOT_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+const MAX_SCREENSHOT_SOURCE_BYTES = 15 * 1024 * 1024;
+const TARGET_SCREENSHOT_DATA_URL_LEN = Math.min(340000, MAX_SCREENSHOT_DATA_URL_LEN - 5000);
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const comma = dataUrl.indexOf(',');
+  if (comma === -1) return dataUrl.length;
+  return Math.round(((dataUrl.length - comma - 1) * 3) / 4);
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Selected file could not be decoded as an image.'));
+    img.src = src;
+  });
+}
+
+async function compressScreenshotFile(
+  file: File
+): Promise<{ dataUrl: string; name: string; bytes: number }> {
+  if (!ALLOWED_SCREENSHOT_TYPES.has(file.type)) {
+    throw new Error('Please upload a PNG, JPG, WebP, or GIF screenshot.');
+  }
+  if (file.size > MAX_SCREENSHOT_SOURCE_BYTES) {
+    throw new Error('Image is too large (max 15 MB). Please choose a smaller screenshot.');
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file);
+  const safeName = (file.name || 'screenshot.png').replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+  if (rawDataUrl.length <= TARGET_SCREENSHOT_DATA_URL_LEN && /^data:image\/(png|jpeg|webp|gif);base64,/.test(rawDataUrl)) {
+    return {
+      dataUrl: rawDataUrl,
+      name: safeName,
+      bytes: estimateDataUrlBytes(rawDataUrl),
+    };
+  }
+
+  const img = await loadImage(rawDataUrl);
+  const attempts: Array<{ maxDim: number; quality: number; mime: string }> = [
+    { maxDim: 1280, quality: 0.82, mime: 'image/webp' },
+    { maxDim: 1280, quality: 0.72, mime: 'image/jpeg' },
+    { maxDim: 1024, quality: 0.68, mime: 'image/jpeg' },
+    { maxDim: 820, quality: 0.58, mime: 'image/jpeg' },
+    { maxDim: 680, quality: 0.5, mime: 'image/jpeg' },
+  ];
+
+  for (const step of attempts) {
+    const scale = Math.min(1, step.maxDim / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round((img.width || 1) * scale));
+    const height = Math.max(1, Math.round((img.height || 1) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+    if (step.mime === 'image/jpeg') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.drawImage(img, 0, 0, width, height);
+    const out = canvas.toDataURL(step.mime, step.quality);
+    if (
+      out.length <= TARGET_SCREENSHOT_DATA_URL_LEN &&
+      /^data:image\/(png|jpeg|webp|gif);base64,/.test(out)
+    ) {
+      const ext = step.mime === 'image/webp' ? '.webp' : '.jpg';
+      const base = safeName.replace(/\.[^.]+$/, '') || 'screenshot';
+      return {
+        dataUrl: out,
+        name: `${base}${ext}`.slice(0, 120),
+        bytes: estimateDataUrlBytes(out),
+      };
+    }
+  }
+
+  throw new Error(
+    'Screenshot could not be compressed small enough to attach. Try cropping to just the error area.'
+  );
+}
 
 export const DEVELOPER_EMAIL = 'lino.interino3rd@gmail.com';
 
@@ -85,6 +191,14 @@ export function ContactDeveloperWidget({
   const [sendingGmail, setSendingGmail] = useState(false);
   const [sentNotice, setSentNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [screenshot, setScreenshot] = useState<{
+    dataUrl: string;
+    name: string;
+    bytes: number;
+  } | null>(null);
+  const [screenshotBusy, setScreenshotBusy] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [sentQueries, setSentQueries] = useState<LocalSentQuery[]>(() => loadLocalSentQueries());
   const [refreshingReplies, setRefreshingReplies] = useState(false);
@@ -142,12 +256,15 @@ export function ContactDeveloperWidget({
       appVersion ? `App Version: ${appVersion}` : '',
       '',
       message.trim(),
+      screenshot
+        ? `\n[Screenshot attached: ${screenshot.name} — send via "Send to Developer Inbox" to include the image automatically, or attach it manually to this email.]`
+        : '',
     ].filter((line, idx, arr) => {
       if (line !== '') return true;
       return idx > 0 && arr[idx - 1] !== '';
     });
     return lines.join('\n');
-  }, [category, senderName, replyEmail, settings.schoolName, appVersion, message]);
+  }, [category, senderName, replyEmail, settings.schoolName, appVersion, message, screenshot]);
 
   const mailtoHref = useMemo(() => {
     return `mailto:${DEVELOPER_EMAIL}?subject=${encodeURIComponent(
@@ -166,6 +283,38 @@ export function ContactDeveloperWidget({
     setSentQueries(markAllLocalRepliesSeen());
     if (effectiveOnline) {
       void checkReplies();
+    }
+  };
+
+  const handleAttachScreenshot = async (file: File | null | undefined) => {
+    if (!file) return;
+    setErrorMsg(null);
+    setScreenshotBusy(true);
+    try {
+      const processed = await compressScreenshotFile(file);
+      setScreenshot(processed);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to attach that screenshot.'
+      );
+    } finally {
+      setScreenshotBusy(false);
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          void handleAttachScreenshot(file);
+          return;
+        }
+      }
     }
   };
 
@@ -194,10 +343,14 @@ export function ContactDeveloperWidget({
         senderEmail: replyEmail,
         schoolName: settings.schoolName || '',
         appVersion,
+        screenshotDataUrl: screenshot?.dataUrl || '',
+        screenshotName: screenshot?.name || '',
       });
       setSentQueries((prev) => [stub, ...prev.slice(0, 14)]);
       setSubject('');
       setMessage('');
+      setScreenshot(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setSentNotice(
         'Sent straight to the Developer Inbox! Check the "My Inquiries" tab anytime for the developer\'s direct reply.'
       );
@@ -264,6 +417,7 @@ export function ContactDeveloperWidget({
     <div
       role="dialog"
       aria-label="Contact Developer"
+      onPaste={handlePaste}
       className="no-print fixed right-5 bottom-5 z-[55] w-[372px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-2xl"
     >
       {/* Floating Header */}
@@ -384,8 +538,14 @@ export function ContactDeveloperWidget({
                       <div className="text-xs font-semibold text-[var(--app-ink)]">
                         {item.subject || item.messagePreview}
                       </div>
-                      <div className="text-[10.5px] text-[var(--app-ink-muted)]">
-                        Sent {formatShortDate(item.sentAt)}
+                      <div className="flex items-center gap-2 text-[10.5px] text-[var(--app-ink-muted)]">
+                        <span>Sent {formatShortDate(item.sentAt)}</span>
+                        {item.hasScreenshot && (
+                          <span className="inline-flex items-center gap-1 rounded bg-[var(--app-surface)] px-1.5 py-0.5 text-[10px] font-medium text-teal-700 dark:text-[#7fd4b8]">
+                            <Paperclip className="h-2.5 w-2.5" />
+                            Screenshot attached
+                          </span>
+                        )}
                       </div>
                       {item.ownerReply ? (
                         <div className="rounded-lg border border-teal-200 bg-teal-50/80 p-2.5 text-[11px] text-teal-950 dark:border-teal-800 dark:bg-[#193028] dark:text-[#d5f2e6]">
@@ -519,10 +679,114 @@ export function ContactDeveloperWidget({
                 />
               </div>
 
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-[var(--app-ink-secondary)]">
+                    Screenshot <span className="font-normal text-[var(--app-ink-muted)]">(optional)</span>
+                  </span>
+                  {screenshot && (
+                    <span className="text-[10px] text-[var(--app-ink-muted)]">
+                      {formatBytes(screenshot.bytes)}
+                    </span>
+                  )}
+                </div>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    void handleAttachScreenshot(file);
+                    e.target.value = '';
+                  }}
+                />
+
+                {screenshot ? (
+                  <div className="mt-1 flex items-center gap-2.5 rounded-lg border border-teal-600/40 bg-teal-50/50 p-2 dark:border-teal-500/30 dark:bg-[#193028]/60">
+                    <img
+                      src={screenshot.dataUrl}
+                      alt={screenshot.name || 'Attached screenshot'}
+                      className="h-12 w-16 shrink-0 rounded border border-[var(--app-border)] bg-white object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11px] font-semibold text-[var(--app-ink)]">
+                        {screenshot.name}
+                      </div>
+                      <div className="text-[10px] text-[var(--app-ink-muted)]">
+                        Ready to send with inquiry
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScreenshot(null);
+                        if (fileInputRef.current) fileInputRef.current.value = '';
+                      }}
+                      aria-label="Remove screenshot"
+                      className="shrink-0 rounded-md p-1.5 text-[var(--app-ink-muted)] hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-[#311c20]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={screenshotBusy}
+                    onClick={() => fileInputRef.current?.click()}
+                    onDragEnter={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragActive(true);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!dragActive) setDragActive(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragActive(false);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragActive(false);
+                      const file = e.dataTransfer?.files?.[0];
+                      void handleAttachScreenshot(file);
+                    }}
+                    className={`mt-1 flex w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-3 py-3 text-center transition-colors disabled:opacity-60 ${
+                      dragActive
+                        ? 'border-teal-600 bg-teal-50/80 text-teal-900 dark:border-teal-400 dark:bg-teal-950/60 dark:text-teal-100'
+                        : 'border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-[var(--app-ink-muted)] hover:border-teal-600/60 hover:text-[var(--app-ink)]'
+                    }`}
+                  >
+                    {screenshotBusy ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin text-teal-700 dark:text-[#7fd4b8]" />
+                        <span className="text-[11px] font-medium">Optimizing screenshot...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ImagePlus className="h-4 w-4 text-teal-700 dark:text-[#7fd4b8]" />
+                        <span className="text-[11px] font-medium text-[var(--app-ink-secondary)]">
+                          Drop screenshot here, click to browse, or press Ctrl+V
+                        </span>
+                        <span className="text-[10px]">
+                          PNG, JPG, WebP, or GIF (auto-resized for fast sending)
+                        </span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+
               <div className="space-y-2 pt-1">
                 <button
                   type="button"
-                  disabled={submittingInbox || !hasMessage || !effectiveOnline}
+                  disabled={submittingInbox || screenshotBusy || !hasMessage || !effectiveOnline}
                   onClick={() => void handleSendToDeveloperInbox()}
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-[#f3faf7] transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-teal-600 dark:hover:bg-teal-500"
                 >

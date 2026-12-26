@@ -1950,6 +1950,41 @@ async function startServer() {
     const { createServer: createViteServer } = await import('vite');
     const enableHmr = process.env.ENABLE_HMR === 'true' && process.env.DISABLE_HMR !== 'true';
     const vite = await createViteServer({
+      plugins: enableHmr
+        ? []
+        : [
+            {
+              name: 'disable-vite-client-ws',
+              enforce: 'post',
+              transform(code, id) {
+                const cleanId = id.split('?')[0].replace(/\\/g, '/');
+                if (cleanId.endsWith('/vite/dist/client/client.mjs')) {
+                  return {
+                    code: code
+                      .replace(
+                        /transport\.connect\(createHMRHandler\(handleMessage\)\);?/g,
+                        '/* HMR WebSocket disabled */'
+                      )
+                      .replace(
+                        /else\s+throw\s+new\s+SendBeforeConnectError\("send was called before connect"\);?/g,
+                        'else return;'
+                      ),
+                    map: null,
+                  };
+                }
+                if (cleanId.includes('pwa-entry-point-loaded')) {
+                  return {
+                    code: code.replace(
+                      /import\.meta\.hot\.send\([^)]*\);?/g,
+                      '/* dev SW HMR message skipped while HMR is disabled */'
+                    ),
+                    map: null,
+                  };
+                }
+                return null;
+              },
+            },
+          ],
       server: {
         middlewareMode: true,
         hmr: enableHmr,

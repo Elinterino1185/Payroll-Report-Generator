@@ -88,6 +88,7 @@ import { isSafeRasterLogoDataUrl } from './utils/logoImage';
 import { OWNER_ADMIN_EMAIL } from './utils/serialLicense';
 import { logoutMotherAccount } from './utils/motherAuth';
 import {
+  fetchLatestGitHubReleaseNote,
   listActiveReleaseNotes,
   loadLocalSentQueries,
   loadSeenReleaseIds,
@@ -255,6 +256,8 @@ export default function App() {
     percent?: number;
     message: string;
   } | null>(null);
+  const [desktopUpdateChecking, setDesktopUpdateChecking] = useState(false);
+  const [desktopUpdateFeedback, setDesktopUpdateFeedback] = useState<string | null>(null);
   const [worksheetEmailEmployeeId, setWorksheetEmailEmployeeId] = useState<string | null>(null);
   const [motherConsoleOpen, setMotherConsoleOpen] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -384,11 +387,17 @@ export default function App() {
 
     if (!releaseCheckedRef.current) {
       releaseCheckedRef.current = true;
-      void listActiveReleaseNotes(5)
-        .then((notes) => {
+      void Promise.all([listActiveReleaseNotes(5), fetchLatestGitHubReleaseNote()])
+        .then(([notes, ghNote]) => {
           const seen = new Set(loadSeenReleaseIds());
-          const unseen = notes.find((n) => !seen.has(n.id));
-          if (unseen) setActiveReleaseNote(unseen);
+          const unseenFirestore = notes.find((n) => !seen.has(n.id));
+          if (unseenFirestore) {
+            setActiveReleaseNote(unseenFirestore);
+            return;
+          }
+          if (ghNote && !seen.has(ghNote.id)) {
+            setActiveReleaseNote(ghNote);
+          }
         })
         .catch(() => {});
     }
@@ -2502,10 +2511,49 @@ export default function App() {
 
       <ReleaseNotesModal
         release={activeReleaseNote}
+        isDesktopShell={isDesktopShell}
+        desktopUpdateState={desktopUpdateNotice}
+        desktopUpdateChecking={desktopUpdateChecking}
+        desktopUpdateFeedback={desktopUpdateFeedback}
+        onStartDesktopUpdate={() => {
+          if (!window.desktopApp?.checkForUpdates) return;
+          desktopUpdateDismissedRef.current = false;
+          setDesktopUpdateChecking(true);
+          setDesktopUpdateFeedback('Checking new updates releases...');
+          void window.desktopApp
+            .checkForUpdates()
+            .then((res) => {
+              if (!res) {
+                setDesktopUpdateFeedback('Unable to check for updates right now.');
+                return;
+              }
+              setDesktopUpdateFeedback(res.message);
+              if (!res.error && res.available) {
+                setDesktopUpdateNotice((prev) => ({
+                  status: res.downloaded
+                    ? 'downloaded'
+                    : prev?.status === 'downloading'
+                    ? 'downloading'
+                    : 'available',
+                  version: res.version || prev?.version,
+                  percent: res.downloaded ? 100 : prev?.percent,
+                  message: res.message,
+                }));
+              }
+            })
+            .catch(() => {
+              setDesktopUpdateFeedback('Unable to check for updates right now.');
+            })
+            .finally(() => {
+              setDesktopUpdateChecking(false);
+            });
+        }}
+        onInstallDesktopUpdate={() => window.desktopApp?.quitAndInstallUpdate?.()}
         onDismiss={(markSeen) => {
           if (markSeen && activeReleaseNote) {
             markReleaseSeen(activeReleaseNote.id);
           }
+          setDesktopUpdateFeedback(null);
           setActiveReleaseNote(null);
         }}
       />

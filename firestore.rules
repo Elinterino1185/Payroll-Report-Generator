@@ -61,6 +61,11 @@ service cloud.firestore {
         && val.size() <= 300
         && (val == '' || val.matches('^https?://[^\\s]+$'));
     }
+    function isSafeOptionalScreenshot(val) {
+      return val is string
+        && val.size() <= 350000
+        && (val == '' || val.matches('^data:image/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$'));
+    }
     function isAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
@@ -155,7 +160,9 @@ service cloud.firestore {
           'repliedBy',
           'createdAt',
           'updatedAt',
-          'repliedAt'
+          'repliedAt',
+          'screenshotDataUrl',
+          'screenshotName'
         ])
         && isValidQueryId(data.queryId)
         && isValidTrackingKey(data.trackingKey)
@@ -183,7 +190,9 @@ service cloud.firestore {
         && data.repliedBy.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
-        && (!('repliedAt' in data) || data.repliedAt == null || data.repliedAt is timestamp);
+        && (!('repliedAt' in data) || data.repliedAt == null || data.repliedAt is timestamp)
+        && (!('screenshotDataUrl' in data) || isSafeOptionalScreenshot(data.screenshotDataUrl))
+        && (!('screenshotName' in data) || (data.screenshotName is string && data.screenshotName.size() <= 120));
     }
 
     function isValidQueryReply(data) {

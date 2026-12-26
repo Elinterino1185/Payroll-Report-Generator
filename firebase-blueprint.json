@@ -166,6 +166,17 @@
         "repliedAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "screenshotDataUrl": {
+          "type": "string",
+          "description": "Optional compressed raster screenshot attached in Contact Developer (PNG/JPEG/WebP/GIF base64 data URL).",
+          "maxLength": 350000,
+          "pattern": "^data:image/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$"
+        },
+        "screenshotName": {
+          "type": "string",
+          "description": "Optional original filename of the attached screenshot.",
+          "maxLength": 120
         }
       },
       "required": [
