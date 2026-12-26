@@ -1948,10 +1948,13 @@ async function startServer() {
 
   if (!serveStatic) {
     const { createServer: createViteServer } = await import('vite');
+    const enableHmr = process.env.ENABLE_HMR === 'true' && process.env.DISABLE_HMR !== 'true';
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
+        hmr: enableHmr,
+        ws: enableHmr ? undefined : false,
+        watch: enableHmr ? {} : null,
       },
       appType: 'spa',
     });
