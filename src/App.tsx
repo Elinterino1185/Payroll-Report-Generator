@@ -15,6 +15,7 @@ import {
   Menu,
   MessageSquare,
   Moon,
+  RefreshCw,
   Save,
   Settings,
   ShieldCheck,
@@ -245,6 +246,15 @@ export default function App() {
   const [activeReleaseNote, setActiveReleaseNote] = useState<ReleaseNoteRecord | null>(null);
   const releaseCheckedRef = useRef(false);
   const repliesCheckedRef = useRef(false);
+  const desktopUpdateCheckedRef = useRef(false);
+  const desktopUpdateDismissedRef = useRef(false);
+  const desktopUpdateDownloadedShownRef = useRef(false);
+  const [desktopUpdateNotice, setDesktopUpdateNotice] = useState<{
+    status: 'available' | 'downloading' | 'downloaded';
+    version?: string;
+    percent?: number;
+    message: string;
+  } | null>(null);
   const [worksheetEmailEmployeeId, setWorksheetEmailEmployeeId] = useState<string | null>(null);
   const [motherConsoleOpen, setMotherConsoleOpen] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -323,11 +333,51 @@ export default function App() {
     }
   }, [theme]);
 
-  // Check for unseen release notes pop-up and developer replies once after login while online
+  // Subscribe to desktop updater status events (only surfaces actionable update states)
+  useEffect(() => {
+    if (!isDesktopShell || !window.desktopApp?.onUpdateStatus) return;
+    const unsubscribe = window.desktopApp.onUpdateStatus((payload) => {
+      if (
+        payload.status !== 'available' &&
+        payload.status !== 'downloading' &&
+        payload.status !== 'downloaded'
+      ) {
+        return;
+      }
+      if (payload.status === 'downloaded') {
+        if (!desktopUpdateDownloadedShownRef.current) {
+          desktopUpdateDownloadedShownRef.current = true;
+          desktopUpdateDismissedRef.current = false;
+        }
+        if (desktopUpdateDismissedRef.current) return;
+        setDesktopUpdateNotice({
+          status: 'downloaded',
+          version: payload.version,
+          percent: 100,
+          message: payload.message,
+        });
+        return;
+      }
+      if (desktopUpdateDismissedRef.current) return;
+      const nextStatus: 'available' | 'downloading' = payload.status;
+      setDesktopUpdateNotice((prev) => ({
+        status: nextStatus,
+        version: payload.version || prev?.version,
+        percent: nextStatus === 'downloading' ? payload.percent : prev?.percent,
+        message: payload.message,
+      }));
+    });
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [isDesktopShell]);
+
+  // Check for unseen release notes pop-up, developer replies, and silent desktop updates once after login while online
   useEffect(() => {
     if (!authAuthenticated) {
       releaseCheckedRef.current = false;
       repliesCheckedRef.current = false;
+      desktopUpdateCheckedRef.current = false;
       return;
     }
     if (!effectiveOnline || !browserOnline) return;
@@ -353,7 +403,49 @@ export default function App() {
         })
         .catch(() => {});
     }
-  }, [authAuthenticated, effectiveOnline, browserOnline]);
+
+    if (
+      isDesktopShell &&
+      window.desktopApp?.checkForUpdates &&
+      !desktopUpdateCheckedRef.current
+    ) {
+      desktopUpdateCheckedRef.current = true;
+      void window.desktopApp
+        .checkForUpdates()
+        .then((res) => {
+          if (!res || res.error || !res.available) return;
+          if (res.downloaded) {
+            if (!desktopUpdateDownloadedShownRef.current) {
+              desktopUpdateDownloadedShownRef.current = true;
+              desktopUpdateDismissedRef.current = false;
+            }
+            if (desktopUpdateDismissedRef.current) return;
+            setDesktopUpdateNotice({
+              status: 'downloaded',
+              version: res.version,
+              percent: 100,
+              message: res.message,
+            });
+            return;
+          }
+          if (desktopUpdateDismissedRef.current) return;
+          setDesktopUpdateNotice((prev) => {
+            if (prev?.status === 'downloading' || prev?.status === 'downloaded') {
+              return {
+                ...prev,
+                version: res.version || prev.version,
+              };
+            }
+            return {
+              status: 'available',
+              version: res.version,
+              message: res.message,
+            };
+          });
+        })
+        .catch(() => {});
+    }
+  }, [authAuthenticated, effectiveOnline, browserOnline, isDesktopShell]);
 
   useEffect(() => {
     let active = true;
@@ -2034,6 +2126,77 @@ export default function App() {
         </header>
 
         <main className="min-h-0 flex-1 overflow-y-auto print:overflow-visible">
+          {desktopUpdateNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="no-print border-b border-teal-700/20 bg-teal-50/90 px-4 py-2.5 text-teal-950 backdrop-blur-sm dark:border-teal-500/30 dark:bg-teal-950/60 dark:text-teal-50 sm:px-6 lg:px-8"
+            >
+              <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  {desktopUpdateNotice.status === 'downloaded' ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-700 dark:text-teal-300" />
+                  ) : (
+                    <Download className="h-4 w-4 shrink-0 text-teal-700 dark:text-teal-300" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                      <span className="font-semibold">
+                        {desktopUpdateNotice.status === 'downloaded'
+                          ? `Update${desktopUpdateNotice.version ? ` v${desktopUpdateNotice.version}` : ''} ready to install`
+                          : desktopUpdateNotice.status === 'downloading'
+                          ? `Downloading update${desktopUpdateNotice.version ? ` v${desktopUpdateNotice.version}` : ''}${
+                              typeof desktopUpdateNotice.percent === 'number'
+                                ? ` (${desktopUpdateNotice.percent}%)`
+                                : ''
+                            }`
+                          : `Update${desktopUpdateNotice.version ? ` v${desktopUpdateNotice.version}` : ''} available`}
+                      </span>
+                      <span className="text-[11px] text-teal-800/85 dark:text-teal-200/80">
+                        {desktopUpdateNotice.status === 'downloaded'
+                          ? 'Restart now to finish applying the latest desktop version.'
+                          : desktopUpdateNotice.message}
+                      </span>
+                    </div>
+                    {desktopUpdateNotice.status === 'downloading' && (
+                      <div className="mt-1.5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-teal-200/80 dark:bg-teal-900/80">
+                        <div
+                          className="h-full rounded-full bg-teal-700 transition-all duration-300 dark:bg-teal-400"
+                          style={{
+                            width: `${Math.max(4, Math.min(100, desktopUpdateNotice.percent || 0))}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {desktopUpdateNotice.status === 'downloaded' && (
+                    <button
+                      type="button"
+                      onClick={() => window.desktopApp?.quitAndInstallUpdate?.()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Restart &amp; Install Update
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      desktopUpdateDismissedRef.current = true;
+                      setDesktopUpdateNotice(null);
+                    }}
+                    aria-label="Dismiss update notice"
+                    className="inline-flex items-center gap-1 rounded-lg border border-teal-700/20 bg-white/70 px-2.5 py-1.5 text-xs font-medium text-teal-900 transition-colors hover:bg-white dark:border-teal-500/30 dark:bg-teal-900/40 dark:text-teal-100 dark:hover:bg-teal-900/70"
+                  >
+                    <span>Later</span>
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           <div className="mx-auto w-full max-w-[1440px] p-4 sm:p-6 lg:px-8 lg:py-7">
             {section === 'dashboard' && (
               <DashboardView
