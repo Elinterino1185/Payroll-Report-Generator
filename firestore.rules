@@ -66,6 +66,16 @@ service cloud.firestore {
         && val.size() <= 350000
         && (val == '' || val.matches('^data:image/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$'));
     }
+    function isValidOptionalMachineFingerprint(val) {
+      return val is string
+        && val.size() <= 64
+        && (val == '' || val.matches('^[a-f0-9]{64}$'));
+    }
+    function isValidOptionalActivationToken(val) {
+      return val is string
+        && val.size() <= 64
+        && (val == '' || val.matches('^[A-Za-z0-9]{32,64}$'));
+    }
     function isAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
@@ -97,7 +107,9 @@ service cloud.firestore {
           'createdBy',
           'createdAt',
           'updatedAt',
-          'usedAt'
+          'usedAt',
+          'machineFingerprint',
+          'activationToken'
         ])
         && data.code is string
         && data.code.size() == 18
@@ -118,7 +130,9 @@ service cloud.firestore {
         && data.createdBy.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
-        && (!('usedAt' in data) || data.usedAt == null || data.usedAt is timestamp);
+        && (!('usedAt' in data) || data.usedAt == null || data.usedAt is timestamp)
+        && (!('machineFingerprint' in data) || isValidOptionalMachineFingerprint(data.machineFingerprint))
+        && (!('activationToken' in data) || isValidOptionalActivationToken(data.activationToken));
     }
 
     function isValidAdminRecord(data) {
@@ -300,9 +314,13 @@ service cloud.firestore {
         && isValidSchoolName(existing().schoolName)
         && ('schoolId' in existing())
         && isValidSchoolId(existing().schoolId)
+        && (!('machineFingerprint' in existing()) || existing().machineFingerprint == '')
+        && (!('activationToken' in existing()) || existing().activationToken == '')
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status',
           'usedMachine',
+          'machineFingerprint',
+          'activationToken',
           'activationCount',
           'usedAt',
           'updatedAt'
@@ -316,6 +334,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().activationCount == existing().activationCount + 1
         && incoming().usedMachine.size() >= 1
+        && incoming().machineFingerprint is string
+        && incoming().machineFingerprint.matches('^[a-f0-9]{64}$')
+        && incoming().activationToken is string
+        && incoming().activationToken.matches('^[A-Za-z0-9]{32,64}$')
         && incoming().usedAt == request.time
         && incoming().updatedAt == request.time;
     }
@@ -336,6 +358,8 @@ service cloud.firestore {
         && incoming().status == 'available'
         && incoming().activationCount == 0
         && incoming().usedMachine == ''
+        && (!('machineFingerprint' in incoming()) || incoming().machineFingerprint == '')
+        && (!('activationToken' in incoming()) || incoming().activationToken == '')
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -356,6 +380,8 @@ service cloud.firestore {
               'status',
               'note',
               'usedMachine',
+              'machineFingerprint',
+              'activationToken',
               'updatedAt'
             ])
           )

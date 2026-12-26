@@ -30,6 +30,7 @@ export interface DesktopBridge {
   }>;
   quitAndInstallUpdate?: () => void;
   onUpdateStatus?: (callback: (payload: DesktopUpdateStatusEvent) => void) => () => void;
+  onToggleMotherConsole?: (callback: () => void) => () => void;
 }
 
 declare global {

@@ -10,26 +10,23 @@
   Var SchoolNameInput
   Var SchoolIdInput
   Var SerialInput
-  Var SchoolNameVerified
-  Var SchoolIdVerified
   Var SerialVerified
 
   !macro customInit
     StrCpy $SchoolNameInput ""
     StrCpy $SchoolIdInput ""
     StrCpy $SerialInput ""
-    StrCpy $SchoolNameVerified ""
-    StrCpy $SchoolIdVerified ""
     StrCpy $SerialVerified ""
     ${If} ${Silent}
-      ReadRegStr $0 HKCU "Software\PayrollReportsGenerator" "ActivatedSerial"
-      ReadRegStr $1 HKCU "Software\PayrollReportsGenerator" "ActivatedSchoolName"
-      ReadRegStr $2 HKCU "Software\PayrollReportsGenerator" "ActivatedSchoolId"
-      ${If} $0 == ""
-      ${OrIf} $1 == ""
-      ${OrIf} $2 == ""
+      InitPluginsDir
+      File "/oname=$PLUGINSDIR\verify-serial.ps1" "${PROJECT_DIR}\installer\verify-serial.ps1"
+      nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$PLUGINSDIR\verify-serial.ps1" -Mode verifyExisting'
+      Pop $1
+      Pop $2
+      ${If} $1 != 0
         Abort
       ${EndIf}
+      StrCpy $SerialVerified "SILENT_VERIFIED"
     ${EndIf}
   !macroend
 
@@ -37,7 +34,7 @@
     Page custom SerialNumberPageCreate SerialNumberPageLeave
 
     Function SerialNumberPageCreate
-      !insertmacro MUI_HEADER_TEXT "School & Serial Verification" "Enter your School Name, School ID, and Serial Number to verify online before installing."
+      !insertmacro MUI_HEADER_TEXT "Single-PC License Verification" "Enter your School Name, School ID, and Serial Number to bind and activate this PC."
 
       nsDialogs::Create 1018
       Pop $SerialDialog
@@ -63,7 +60,7 @@
       ${NSD_CreateText} 0 67u 100% 13u "$SerialInput"
       Pop $SerialInputBox
 
-      ${NSD_CreateLabel} 0 85u 100% 24u "Active internet required. Your School Name, School ID, and Serial Number must all match before installation proceeds. Each key works once unless reactivated."
+      ${NSD_CreateLabel} 0 85u 100% 24u "Active internet required. Each Serial Number locks to this single PC's hardware and cannot be duplicated on another PC unless reactivated by the software owner."
       Pop $0
 
       ${NSD_CreateLabel} 0 112u 100% 22u ""
@@ -110,7 +107,7 @@
       StrCpy $0 "$SerialInput"
       System::Call 'Kernel32::SetEnvironmentVariable(t "PRG_SERIAL_KEY", t r0)'
 
-      nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$PLUGINSDIR\verify-serial.ps1"'
+      nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$PLUGINSDIR\verify-serial.ps1" -Mode activate'
       Pop $1
       Pop $2
 
@@ -126,18 +123,18 @@
         Abort
       ${EndIf}
 
-      StrCpy $SchoolNameVerified "$SchoolNameInput"
-      StrCpy $SchoolIdVerified "$SchoolIdInput"
       StrCpy $SerialVerified "$SerialInput"
-      ${NSD_SetText} $SerialStatusLabel "Verified! Installing Payroll Reports Generator..."
+      ${NSD_SetText} $SerialStatusLabel "Verified and bound to this PC! Installing Payroll Reports Generator..."
     FunctionEnd
   !macroend
 
   !macro customInstall
-    ${If} $SerialVerified != ""
-      WriteRegStr HKCU "Software\PayrollReportsGenerator" "ActivatedSerial" "$SerialVerified"
-      WriteRegStr HKCU "Software\PayrollReportsGenerator" "ActivatedSchoolName" "$SchoolNameVerified"
-      WriteRegStr HKCU "Software\PayrollReportsGenerator" "ActivatedSchoolId" "$SchoolIdVerified"
+    ${If} $SerialVerified == ""
+      Abort
     ${EndIf}
+    ; Remove legacy plaintext registry activation keys so only DPAPI hardware-bound LicenseData is used
+    DeleteRegValue HKCU "Software\PayrollReportsGenerator" "ActivatedSerial"
+    DeleteRegValue HKCU "Software\PayrollReportsGenerator" "ActivatedSchoolName"
+    DeleteRegValue HKCU "Software\PayrollReportsGenerator" "ActivatedSchoolId"
   !macroend
 !endif

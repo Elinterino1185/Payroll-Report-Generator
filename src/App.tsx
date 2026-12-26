@@ -272,13 +272,21 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'k') {
+      const isK = e.key.toLowerCase() === 'k' || e.code === 'KeyK';
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && isK) {
         e.preventDefault();
+        e.stopPropagation();
         setMotherConsoleOpen((prev) => !prev);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    const unsubDesktopToggle = window.desktopApp?.onToggleMotherConsole?.(() => {
+      setMotherConsoleOpen((prev) => !prev);
+    });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, { capture: true });
+      unsubDesktopToggle?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -1590,12 +1598,34 @@ export default function App() {
     ? settings.schoolLogoDataUrl
     : null;
 
+  const toastBanner = toast ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`no-print fixed bottom-5 z-[85] flex max-w-md items-center gap-2.5 rounded-xl border border-[#2a4239] bg-[#1a2c25] px-4 py-3 text-xs font-medium text-[#edf5f1] shadow-xl ${
+        contactDevOpen ? 'left-5 sm:left-auto sm:right-[392px]' : 'right-5'
+      }`}
+    >
+      <CheckCircle2 className="h-4 w-4 shrink-0 text-[#7fd4b8]" />
+      <span className="leading-snug">{toast}</span>
+    </div>
+  ) : null;
+
   if (authChecking) {
     return (
-      <div className="app-canvas-bg flex min-h-screen flex-col items-center justify-center gap-3 text-[var(--app-ink-secondary)]">
-        <Loader2 className="h-6 w-6 animate-spin text-teal-700 dark:text-[#7fd4b8]" />
-        <div className="text-xs font-medium">Checking administrator session...</div>
-      </div>
+      <>
+        <div className="app-canvas-bg flex min-h-screen flex-col items-center justify-center gap-3 text-[var(--app-ink-secondary)]">
+          <Loader2 className="h-6 w-6 animate-spin text-teal-700 dark:text-[#7fd4b8]" />
+          <div className="text-xs font-medium">Checking administrator session...</div>
+        </div>
+        <MotherConsoleModal
+          open={motherConsoleOpen}
+          appVersion={appVersion}
+          onClose={() => setMotherConsoleOpen(false)}
+          onToast={showToast}
+        />
+        {toastBanner}
+      </>
     );
   }
 
@@ -1628,6 +1658,7 @@ export default function App() {
           onClose={() => setMotherConsoleOpen(false)}
           onToast={showToast}
         />
+        {toastBanner}
       </>
     );
   }
@@ -2558,18 +2589,7 @@ export default function App() {
         }}
       />
 
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`no-print fixed bottom-5 z-50 flex max-w-md items-center gap-2.5 rounded-xl border border-[#2a4239] bg-[#1a2c25] px-4 py-3 text-xs font-medium text-[#edf5f1] shadow-xl ${
-            contactDevOpen ? 'left-5 sm:left-auto sm:right-[392px]' : 'right-5'
-          }`}
-        >
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#7fd4b8]" />
-          <span className="leading-snug">{toast}</span>
-        </div>
-      )}
+      {toastBanner}
     </div>
   );
 }

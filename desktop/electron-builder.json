@@ -5,20 +5,33 @@
   "directories": {
     "output": "release"
   },
-  "asar": false,
-  "compression": "normal",
-  "files": [
-    "main.cjs",
-    "preload.cjs",
-    "package.json",
-    "server.mjs"
+  "asar": true,
+  "asarUnpack": [
+    "node_modules/sql.js/**"
   ],
-  "extraResources": [
+  "compression": "maximum",
+  "files": [
+    {
+      "from": "build",
+      "to": ".",
+      "filter": ["main.cjs", "preload.cjs", "server.cjs"]
+    },
+    "package.json",
     {
       "from": "../dist",
       "to": "app-dist"
     }
   ],
+  "electronFuses": {
+    "runAsNode": false,
+    "enableCookieEncryption": true,
+    "enableNodeOptionsEnvironmentVariable": false,
+    "enableNodeCliInspectArguments": false,
+    "enableEmbeddedAsarIntegrityValidation": true,
+    "onlyLoadAppFromAsar": true,
+    "loadBrowserProcessSpecificV8Snapshot": false,
+    "grantFileProtocolExtraPrivileges": false
+  },
   "publish": [
     {
       "provider": "github",

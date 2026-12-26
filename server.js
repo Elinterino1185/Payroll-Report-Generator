@@ -1,3 +1,10 @@
+var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
+  get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
+}) : x)(function(x) {
+  if (typeof require !== "undefined") return require.apply(this, arguments);
+  throw Error('Dynamic require of "' + x + '" is not supported');
+});
+
 // server.ts
 import dotenv from "dotenv";
 import "dotenv/config";
@@ -13,7 +20,7 @@ import fs from "fs";
 import { createRequire } from "module";
 import path from "path";
 import initSqlJs from "sql.js";
-var require2 = createRequire(import.meta.url);
+var nodeRequire = typeof __require === "function" ? __require : createRequire(import.meta.url);
 var DB_FILENAME = "payroll-reports.db";
 var SQLITE_HEADER = Buffer.from("SQLite format 3\0", "ascii");
 var sqlStatic = null;
@@ -22,8 +29,10 @@ var dbDataDir = "";
 var dbFilePath = "";
 var initPromise = null;
 function resolveWasmDir() {
-  const entry = require2.resolve("sql.js/dist/sql-wasm.js");
-  return path.dirname(entry);
+  const entry = nodeRequire.resolve("sql.js/dist/sql-wasm.js");
+  const dir = path.dirname(entry);
+  const unpackedDir = dir.replace(/app\.asar([\\/])/i, "app.asar.unpacked$1");
+  return unpackedDir !== dir && fs.existsSync(unpackedDir) ? unpackedDir : dir;
 }
 function ensureSchema(db) {
   db.run(`
@@ -410,19 +419,31 @@ async function importSqliteDatabaseBuffer(rawBuffer) {
 }
 
 // server.ts
-var __filename = fileURLToPath(import.meta.url);
-var __dirname = path2.dirname(__filename);
+var currentFile = typeof __filename === "string" && __filename ? __filename : fileURLToPath(import.meta.url);
+var currentDir = typeof __dirname === "string" && __dirname ? __dirname : path2.dirname(currentFile);
 var PORT = Number(process.env.PORT || 3e3);
 var HOST = process.env.BIND_HOST || "0.0.0.0";
-var distDir = process.env.DIST_DIR ? path2.resolve(process.env.DIST_DIR) : path2.resolve(__dirname, "dist");
+var distDir = process.env.DIST_DIR ? path2.resolve(process.env.DIST_DIR) : path2.resolve(currentDir, "dist");
 var isProduction = process.env.NODE_ENV === "production";
-function getGeminiClient() {
+var cachedGeminiClient = null;
+var cachedGeminiKey = "";
+function getGeminiClient(forceRecreate = false) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-  });
+  if (forceRecreate || !cachedGeminiClient || cachedGeminiKey !== apiKey) {
+    cachedGeminiKey = apiKey;
+    cachedGeminiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: { "User-Agent": "aistudio-build" },
+        timeout: 9e4,
+        // Disable internal Request.clone() retries; outer loop sends fresh requests cleanly
+        // to avoid Node undici "TypeError: unusable" errors on large base64 PDF uploads.
+        retryOptions: { attempts: 1 }
+      }
+    });
+  }
+  return cachedGeminiClient;
 }
 var app = express();
 app.use(express.json({ limit: "30mb" }));
@@ -519,6 +540,11 @@ function safeEqualStrings(a, b) {
 function isEnvAdminConfigured() {
   return Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim().length > 0);
 }
+var ADMIN_EMAIL_RE = /^[^\s@<>(),;:"']+@[^\s@<>(),;:"']+\.[^\s@<>(),;:"']+$/;
+function isValidAdminEmail(email) {
+  const clean = email.trim();
+  return clean.length >= 5 && clean.length <= 254 && ADMIN_EMAIL_RE.test(clean);
+}
 function normalizeSecurityAnswer(answer) {
   return String(answer || "").trim().replace(/\s+/g, " ").toLowerCase();
 }
@@ -573,6 +599,7 @@ function readStoredAdmin() {
     })) : void 0;
     return {
       username: String(parsed.username),
+      ...typeof parsed.email === "string" && parsed.email.trim() ? { email: parsed.email.trim() } : {},
       salt: String(parsed.salt),
       hash: String(parsed.hash),
       updatedAt: String(parsed.updatedAt || ""),
@@ -589,13 +616,13 @@ function writeStoredAdmin(cred) {
     mode: 384
   });
 }
-function issueSession(username) {
+function issueSession(username, email = "") {
   const now = Date.now();
   for (const [tok, sess] of adminSessions.entries()) {
     if (sess.expiresAt <= now) adminSessions.delete(tok);
   }
   const token = crypto.randomBytes(32).toString("base64url");
-  adminSessions.set(token, { username, expiresAt: now + SESSION_TTL_MS });
+  adminSessions.set(token, { username, email: email.trim(), expiresAt: now + SESSION_TTL_MS });
   return token;
 }
 function extractBearerToken(req) {
@@ -672,6 +699,7 @@ app.get("/api/auth/status", (req, res) => {
     configuredViaEnv: envConfigured,
     hasSecurityQuestions: Boolean(stored?.securityQuestions && stored.securityQuestions.length >= 2),
     username: valid?.session.username || "",
+    email: valid ? valid.session.email || stored?.email || "" : "",
     authenticated: Boolean(valid)
   });
 });
@@ -684,10 +712,17 @@ app.post("/api/auth/setup", (req, res) => {
   }
   const body = req.body || {};
   const username = String(body.username || "").trim();
+  const email = String(body.email || "").trim().toLowerCase();
   const password = String(body.password || "");
   if (username.length < 3 || username.length > 48 || !/^[a-zA-Z0-9._-]+$/.test(username)) {
     res.status(400).json({
       error: "Username must be 3\u201348 characters using letters, numbers, dots, underscores, or hyphens."
+    });
+    return;
+  }
+  if (!isValidAdminEmail(email)) {
+    res.status(400).json({
+      error: "Please enter a valid email address (such as your DepEd, school, or Gmail address)."
     });
     return;
   }
@@ -703,15 +738,17 @@ app.post("/api/auth/setup", (req, res) => {
   const { salt, hash } = hashPasswordScrypt(password);
   writeStoredAdmin({
     username,
+    email,
     salt,
     hash,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
     securityQuestions: sqCheck.items
   });
-  const token = issueSession(username);
+  const token = issueSession(username, email);
   res.status(201).json({
     token,
     username,
+    email,
     configuredViaEnv: false,
     hasSecurityQuestions: true
   });
@@ -746,12 +783,15 @@ app.post("/api/auth/login", async (req, res) => {
     return;
   }
   clearFailedLogins(clientKey);
-  const stored = isEnvAdminConfigured() ? null : readStoredAdmin();
-  const token = issueSession(check.canonicalUser);
+  const envConfigured = isEnvAdminConfigured();
+  const stored = envConfigured ? null : readStoredAdmin();
+  const email = envConfigured ? String(process.env.ADMIN_EMAIL || "").trim() : stored?.email || "";
+  const token = issueSession(check.canonicalUser, email);
   res.json({
     token,
     username: check.canonicalUser,
-    configuredViaEnv: isEnvAdminConfigured(),
+    email,
+    configuredViaEnv: envConfigured,
     hasSecurityQuestions: Boolean(stored?.securityQuestions && stored.securityQuestions.length >= 2)
   });
 });
@@ -949,12 +989,428 @@ app.post("/api/auth/forgot/reset", async (req, res) => {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   });
   adminSessions.clear();
-  const token = issueSession(stored.username);
+  const email = stored.email || "";
+  const token = issueSession(stored.username, email);
+  res.json({
+    token,
+    username: stored.username,
+    email,
+    configuredViaEnv: false,
+    hasSecurityQuestions: true
+  });
+});
+var MOTHER_AUTH_FILE = path2.join(ADMIN_AUTH_DIR, "mother-admin.json");
+var motherSessions = /* @__PURE__ */ new Map();
+var motherLoginAttempts = /* @__PURE__ */ new Map();
+function isEnvMotherConfigured() {
+  return Boolean(
+    process.env.MOTHER_ADMIN_PASSWORD && process.env.MOTHER_ADMIN_PASSWORD.trim().length > 0
+  );
+}
+function validateAndHashSingleSecurityQuestion(rawQuestion, rawAnswer) {
+  const question = String(rawQuestion || "").trim();
+  const normalizedAnswer = normalizeSecurityAnswer(String(rawAnswer || ""));
+  if (question.length < 5 || question.length > 160) {
+    return {
+      ok: false,
+      error: "Please nominate a security question between 5 and 160 characters."
+    };
+  }
+  if (normalizedAnswer.length < 2 || normalizedAnswer.length > 120) {
+    return {
+      ok: false,
+      error: "Security question answer must be between 2 and 120 characters."
+    };
+  }
+  const { salt, hash } = hashPasswordScrypt(normalizedAnswer);
+  return { ok: true, item: { question, salt, hash } };
+}
+function readStoredMotherAdmin() {
+  try {
+    if (!fs2.existsSync(MOTHER_AUTH_FILE)) return null;
+    const raw = fs2.readFileSync(MOTHER_AUTH_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!parsed.username || !parsed.salt || !parsed.hash) return null;
+    const sq = parsed.securityQuestion;
+    const validSq = sq && typeof sq.question === "string" && typeof sq.salt === "string" && typeof sq.hash === "string" ? { question: sq.question, salt: sq.salt, hash: sq.hash } : void 0;
+    return {
+      username: String(parsed.username),
+      salt: String(parsed.salt),
+      hash: String(parsed.hash),
+      updatedAt: String(parsed.updatedAt || ""),
+      ...validSq ? { securityQuestion: validSq } : {}
+    };
+  } catch {
+    return null;
+  }
+}
+function writeStoredMotherAdmin(cred) {
+  fs2.mkdirSync(ADMIN_AUTH_DIR, { recursive: true, mode: 448 });
+  fs2.writeFileSync(MOTHER_AUTH_FILE, JSON.stringify(cred, null, 2), {
+    encoding: "utf8",
+    mode: 384
+  });
+}
+function issueMotherSession(username) {
+  const now = Date.now();
+  for (const [tok, sess] of motherSessions.entries()) {
+    if (sess.expiresAt <= now) motherSessions.delete(tok);
+  }
+  const token = crypto.randomBytes(32).toString("base64url");
+  motherSessions.set(token, { username, expiresAt: now + SESSION_TTL_MS });
+  return token;
+}
+function getValidMotherSession(req) {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  const session = motherSessions.get(token);
+  if (!session) return null;
+  if (session.expiresAt <= Date.now()) {
+    motherSessions.delete(token);
+    return null;
+  }
+  return { token, session };
+}
+function requireMotherAuth(req, res, next) {
+  if (!getValidMotherSession(req)) {
+    res.status(401).json({ error: "Mother Administrator sign-in required." });
+    return;
+  }
+  next();
+}
+function checkMotherThrottle(clientKey) {
+  const now = Date.now();
+  const entry = motherLoginAttempts.get(clientKey);
+  if (!entry || entry.resetAt <= now) return { allowed: true, retryAfterSec: 0 };
+  if (entry.count >= MAX_LOGIN_ATTEMPTS) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1e3))
+    };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+function recordMotherFailure(clientKey) {
+  const now = Date.now();
+  const entry = motherLoginAttempts.get(clientKey);
+  if (!entry || entry.resetAt <= now) {
+    motherLoginAttempts.set(clientKey, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+function clearMotherFailures(clientKey) {
+  motherLoginAttempts.delete(clientKey);
+}
+function verifyMotherCredentials(username, password) {
+  const trimmedUser = username.trim();
+  if (isEnvMotherConfigured()) {
+    const envUser = (process.env.MOTHER_ADMIN_USERNAME || "owner").trim();
+    const envPass = process.env.MOTHER_ADMIN_PASSWORD || "";
+    const userOk2 = safeEqualStrings(trimmedUser.toLowerCase(), envUser.toLowerCase());
+    const passOk2 = safeEqualStrings(password, envPass);
+    return { ok: userOk2 && passOk2, canonicalUser: envUser };
+  }
+  const stored = readStoredMotherAdmin();
+  if (!stored) return { ok: false, canonicalUser: "" };
+  const userOk = safeEqualStrings(trimmedUser.toLowerCase(), stored.username.toLowerCase());
+  const passOk = verifyPasswordScrypt(password, stored.salt, stored.hash);
+  return { ok: userOk && passOk, canonicalUser: stored.username };
+}
+app.get("/api/mother-auth/status", (req, res) => {
+  const envConfigured = isEnvMotherConfigured();
+  const stored = envConfigured ? null : readStoredMotherAdmin();
+  const needsSetup = !envConfigured && !stored;
+  const valid = getValidMotherSession(req);
+  res.json({
+    needsSetup,
+    configuredViaEnv: envConfigured,
+    hasSecurityQuestion: Boolean(stored?.securityQuestion),
+    username: valid?.session.username || "",
+    authenticated: Boolean(valid)
+  });
+});
+app.post("/api/mother-auth/setup", (req, res) => {
+  if (isEnvMotherConfigured() || readStoredMotherAdmin()) {
+    res.status(409).json({
+      error: "Mother Administrator account is already configured. Please sign in instead."
+    });
+    return;
+  }
+  const body = req.body || {};
+  const username = String(body.username || "").trim();
+  const password = String(body.password || "");
+  if (username.length < 3 || username.length > 48 || !/^[a-zA-Z0-9._-]+$/.test(username)) {
+    res.status(400).json({
+      error: "Username must be 3\u201348 characters using letters, numbers, dots, underscores, or hyphens."
+    });
+    return;
+  }
+  if (password.length < 8 || password.length > 128) {
+    res.status(400).json({ error: "Password must be between 8 and 128 characters." });
+    return;
+  }
+  const sqCheck = validateAndHashSingleSecurityQuestion(
+    body.securityQuestion,
+    body.securityAnswer
+  );
+  if (sqCheck.ok === false) {
+    res.status(400).json({ error: sqCheck.error });
+    return;
+  }
+  const { salt, hash } = hashPasswordScrypt(password);
+  writeStoredMotherAdmin({
+    username,
+    salt,
+    hash,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    securityQuestion: sqCheck.item
+  });
+  const token = issueMotherSession(username);
+  res.status(201).json({
+    token,
+    username,
+    configuredViaEnv: false,
+    hasSecurityQuestion: true
+  });
+});
+app.post("/api/mother-auth/login", async (req, res) => {
+  const clientKey = getClientKey(req);
+  const throttle = checkMotherThrottle(clientKey);
+  if (!throttle.allowed) {
+    res.status(429).json({
+      error: `Too many failed sign-in attempts. Please wait ${throttle.retryAfterSec} seconds and try again.`
+    });
+    return;
+  }
+  if (!isEnvMotherConfigured() && !readStoredMotherAdmin()) {
+    res.status(409).json({
+      error: "No Mother Administrator account exists yet. Complete first-time setup first."
+    });
+    return;
+  }
+  const body = req.body || {};
+  const username = String(body.username || "").trim();
+  const password = String(body.password || "");
+  if (!username || !password) {
+    res.status(400).json({ error: "Enter both username and password." });
+    return;
+  }
+  const check = verifyMotherCredentials(username, password);
+  if (!check.ok) {
+    recordMotherFailure(clientKey);
+    await new Promise((r) => setTimeout(r, 350));
+    res.status(401).json({ error: "Invalid Mother Administrator username or password." });
+    return;
+  }
+  clearMotherFailures(clientKey);
+  const envConfigured = isEnvMotherConfigured();
+  const stored = envConfigured ? null : readStoredMotherAdmin();
+  const token = issueMotherSession(check.canonicalUser);
+  res.json({
+    token,
+    username: check.canonicalUser,
+    configuredViaEnv: envConfigured,
+    hasSecurityQuestion: Boolean(stored?.securityQuestion)
+  });
+});
+app.post("/api/mother-auth/logout", (req, res) => {
+  const token = extractBearerToken(req);
+  if (token) motherSessions.delete(token);
+  res.json({ ok: true });
+});
+app.post("/api/mother-auth/change-password", requireMotherAuth, (req, res) => {
+  if (isEnvMotherConfigured()) {
+    res.status(409).json({
+      error: "Password is managed by the MOTHER_ADMIN_PASSWORD server secret. Update it in Settings > Secrets."
+    });
+    return;
+  }
+  const stored = readStoredMotherAdmin();
+  if (!stored) {
+    res.status(404).json({ error: "Mother Administrator account record not found." });
+    return;
+  }
+  const body = req.body || {};
+  const currentPassword = String(body.currentPassword || "");
+  const newPassword = String(body.newPassword || "");
+  if (!currentPassword || !newPassword) {
+    res.status(400).json({ error: "Enter both your current password and a new password." });
+    return;
+  }
+  if (!verifyPasswordScrypt(currentPassword, stored.salt, stored.hash)) {
+    res.status(401).json({ error: "Current password is incorrect." });
+    return;
+  }
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    res.status(400).json({ error: "New password must be between 8 and 128 characters." });
+    return;
+  }
+  if (newPassword === currentPassword) {
+    res.status(400).json({ error: "New password must be different from your current password." });
+    return;
+  }
+  const { salt, hash } = hashPasswordScrypt(newPassword);
+  writeStoredMotherAdmin({
+    ...stored,
+    salt,
+    hash,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  const current = getValidMotherSession(req);
+  for (const tok of motherSessions.keys()) {
+    if (tok !== current?.token) motherSessions.delete(tok);
+  }
+  res.json({ ok: true, message: "Mother Administrator password updated successfully." });
+});
+app.post(
+  "/api/mother-auth/security-question",
+  requireMotherAuth,
+  (req, res) => {
+    if (isEnvMotherConfigured()) {
+      res.status(409).json({
+        error: "Credentials are managed by the MOTHER_ADMIN_PASSWORD server secret in Settings > Secrets."
+      });
+      return;
+    }
+    const stored = readStoredMotherAdmin();
+    if (!stored) {
+      res.status(404).json({ error: "Mother Administrator account record not found." });
+      return;
+    }
+    const body = req.body || {};
+    const currentPassword = String(body.currentPassword || "");
+    if (!currentPassword) {
+      res.status(400).json({ error: "Enter your current password to update the security question." });
+      return;
+    }
+    if (!verifyPasswordScrypt(currentPassword, stored.salt, stored.hash)) {
+      res.status(401).json({ error: "Current password is incorrect." });
+      return;
+    }
+    const sqCheck = validateAndHashSingleSecurityQuestion(
+      body.securityQuestion,
+      body.securityAnswer
+    );
+    if (sqCheck.ok === false) {
+      res.status(400).json({ error: sqCheck.error });
+      return;
+    }
+    writeStoredMotherAdmin({
+      ...stored,
+      securityQuestion: sqCheck.item,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    res.json({
+      ok: true,
+      hasSecurityQuestion: true,
+      message: "Nominated security question updated."
+    });
+  }
+);
+app.post("/api/mother-auth/forgot/question", async (req, res) => {
+  const clientKey = getClientKey(req);
+  const throttle = checkMotherThrottle(clientKey);
+  if (!throttle.allowed) {
+    res.status(429).json({
+      error: `Too many recovery attempts. Please wait ${throttle.retryAfterSec} seconds and try again.`
+    });
+    return;
+  }
+  if (isEnvMotherConfigured()) {
+    res.status(409).json({
+      error: "Mother Administrator password is managed by the MOTHER_ADMIN_PASSWORD server secret in Settings > Secrets."
+    });
+    return;
+  }
+  const stored = readStoredMotherAdmin();
+  if (!stored) {
+    res.status(409).json({
+      error: "No Mother Administrator account exists yet. Complete first-time setup first."
+    });
+    return;
+  }
+  const body = req.body || {};
+  const username = String(body.username || "").trim();
+  if (!username) {
+    res.status(400).json({ error: "Enter your Mother Administrator username." });
+    return;
+  }
+  const userOk = safeEqualStrings(username.toLowerCase(), stored.username.toLowerCase());
+  if (!userOk || !stored.securityQuestion) {
+    recordMotherFailure(clientKey);
+    await new Promise((r) => setTimeout(r, 350));
+    res.status(404).json({
+      error: "No matching Mother Administrator account with a security question was found."
+    });
+    return;
+  }
+  res.json({
+    username: stored.username,
+    question: stored.securityQuestion.question
+  });
+});
+app.post("/api/mother-auth/forgot/reset", async (req, res) => {
+  const clientKey = getClientKey(req);
+  const throttle = checkMotherThrottle(clientKey);
+  if (!throttle.allowed) {
+    res.status(429).json({
+      error: `Too many recovery attempts. Please wait ${throttle.retryAfterSec} seconds and try again.`
+    });
+    return;
+  }
+  if (isEnvMotherConfigured()) {
+    res.status(409).json({
+      error: "Mother Administrator password is managed by the MOTHER_ADMIN_PASSWORD server secret in Settings > Secrets."
+    });
+    return;
+  }
+  const stored = readStoredMotherAdmin();
+  if (!stored || !stored.securityQuestion) {
+    res.status(409).json({
+      error: "Security question password recovery is not configured for this account."
+    });
+    return;
+  }
+  const body = req.body || {};
+  const username = String(body.username || "").trim();
+  const normalizedAns = normalizeSecurityAnswer(String(body.answer || ""));
+  const newPassword = String(body.newPassword || "");
+  if (!username || !normalizedAns) {
+    res.status(400).json({ error: "Enter your username and answer your security question." });
+    return;
+  }
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    res.status(400).json({ error: "New password must be between 8 and 128 characters." });
+    return;
+  }
+  const userOk = safeEqualStrings(username.toLowerCase(), stored.username.toLowerCase());
+  const ansOk = verifyPasswordScrypt(
+    normalizedAns,
+    stored.securityQuestion.salt,
+    stored.securityQuestion.hash
+  );
+  if (!userOk || !ansOk) {
+    recordMotherFailure(clientKey);
+    await new Promise((r) => setTimeout(r, 350));
+    res.status(401).json({ error: "Security question answer did not match." });
+    return;
+  }
+  clearMotherFailures(clientKey);
+  const { salt, hash } = hashPasswordScrypt(newPassword);
+  writeStoredMotherAdmin({
+    ...stored,
+    salt,
+    hash,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  motherSessions.clear();
+  const token = issueMotherSession(stored.username);
   res.json({
     token,
     username: stored.username,
     configuredViaEnv: false,
-    hasSecurityQuestions: true
+    hasSecurityQuestion: true
   });
 });
 function isPlainObject(val) {
@@ -1133,17 +1589,17 @@ function setCachedDtr(key, records) {
   dtrParseCache.set(key, records);
 }
 function normalizeServerDtrTime(raw) {
-  const s = (raw || "").trim().toUpperCase();
-  if (!s || s === "-" || s === "--" || s === "N/A") return "";
-  const m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/);
+  const s = (raw || "").trim().toUpperCase().replace(/\bA\.?\s*M\.?(?=$|\s)/g, "AM").replace(/\bP\.?\s*M\.?(?=$|\s)/g, "PM").replace(/\b(NN|NOON)\b/g, "PM");
+  if (!s || s === "-" || s === "--" || s === "\u2014" || s === "N/A" || s === "NONE") return "";
+  const m = s.match(/^(\d{1,2})[:.;](\d{2})(?::\d{2})?\s*(AM|PM|A|P)?$/);
   if (!m) return "";
   let hh = Number(m[1]);
   const mm = Number(m[2]);
   const meridiem = m[3];
   if (!Number.isFinite(hh) || !Number.isFinite(mm) || mm < 0 || mm > 59) return "";
-  if (meridiem === "AM") {
+  if (meridiem === "AM" || meridiem === "A") {
     if (hh === 12) hh = 0;
-  } else if (meridiem === "PM") {
+  } else if (meridiem === "PM" || meridiem === "P") {
     if (hh < 12) hh += 12;
   }
   if (hh < 0 || hh > 23) return "";
@@ -1189,8 +1645,11 @@ app.post("/api/parse-dtr", requireAdminAuth, async (req, res) => {
       return;
     }
     const base64Data = rawBase64.includes(",") ? rawBase64.slice(rawBase64.indexOf(",") + 1) : rawBase64;
-    const defaultMonth = body.defaultMonth ?? 12;
-    const defaultYear = body.defaultYear ?? 2026;
+    const nowDate = /* @__PURE__ */ new Date();
+    const rawDefaultMonth = Number(body.defaultMonth);
+    const rawDefaultYear = Number(body.defaultYear);
+    const defaultMonth = Number.isInteger(rawDefaultMonth) && rawDefaultMonth >= 1 && rawDefaultMonth <= 12 ? rawDefaultMonth : nowDate.getMonth() + 1;
+    const defaultYear = Number.isInteger(rawDefaultYear) && rawDefaultYear >= 2e3 && rawDefaultYear <= 2100 ? rawDefaultYear : nowDate.getFullYear();
     const cacheKey = crypto.createHash("sha256").update(base64Data).update(`:${defaultMonth}:${defaultYear}`).digest("hex");
     const cached = getCachedDtr(cacheKey);
     if (cached) {
@@ -1250,15 +1709,17 @@ RULES:
     };
     const extractErrorStatus = (err) => typeof err === "object" && err !== null && "status" in err ? Number(err.status) : 500;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const runModel = async (model, thinkingLevel) => {
+    const runModel = async (model, thinkingLevel, forceNewClient = false) => {
+      const client = forceNewClient ? getGeminiClient(true) : ai;
+      if (!client) throw new Error("Server Gemini API key is not configured.");
       await acquireGeminiSlot();
       try {
-        return await ai.interactions.create({
+        return await client.interactions.create({
           model,
           store: false,
           generation_config: { thinking_level: thinkingLevel },
           input: [
-            contentBlock,
+            { ...contentBlock },
             {
               type: "text",
               text: promptText
@@ -1275,12 +1736,17 @@ RULES:
     const primaryBackoffs = [0, 1500, 3e3, 5e3];
     let interaction = null;
     let lastErr = null;
+    const isTransientClientError = (msg) => /unusable|unexpected http client error|fetch failed|econnreset|etimedout|socket hang up|terminated|network/i.test(
+      msg
+    );
+    let needFreshClient = false;
     const primaryAvailable = (modelCooldownUntil.get(primaryModel) || 0) <= Date.now();
     if (primaryAvailable) {
       for (let i = 0; i < primaryBackoffs.length; i++) {
         if (primaryBackoffs[i] > 0) await sleep(primaryBackoffs[i]);
         try {
-          interaction = await runModel(primaryModel, "minimal");
+          interaction = await runModel(primaryModel, "minimal", needFreshClient);
+          needFreshClient = false;
           break;
         } catch (err) {
           lastErr = err;
@@ -1296,7 +1762,11 @@ RULES:
             console.warn(`DTR parse: ${primaryModel} daily quota reached; checking fallback.`);
             break;
           }
-          const isRetryable = isRateLimit || status === 503 || status === 500 || status === 502 || status === 504 || /overloaded|unavailable/i.test(msg);
+          const clientNetErr = isTransientClientError(msg);
+          if (clientNetErr) {
+            needFreshClient = true;
+          }
+          const isRetryable = isRateLimit || clientNetErr || status === 503 || status === 500 || status === 502 || status === 504 || /overloaded|unavailable/i.test(msg);
           if (!isRetryable) throw err;
           if (isRateLimit) {
             const hintDelay = Math.min(8e3, parseRetryDelayMs(msg));
@@ -1305,14 +1775,14 @@ RULES:
             }
           }
           console.warn(
-            `DTR parse: ${primaryModel} transient status ${status} (attempt ${i + 1}/${primaryBackoffs.length}); retrying.`
+            `DTR parse: ${primaryModel} transient ${clientNetErr ? "http-client" : `status ${status}`} (attempt ${i + 1}/${primaryBackoffs.length}); retrying.`
           );
         }
       }
     }
     if (!interaction && (modelCooldownUntil.get(fallbackModel) || 0) <= Date.now()) {
       try {
-        interaction = await runModel(fallbackModel, "low");
+        interaction = await runModel(fallbackModel, "low", needFreshClient);
       } catch (err) {
         lastErr = err;
         const status = extractErrorStatus(err);
@@ -1342,9 +1812,10 @@ RULES:
       });
       return;
     }
-    const parsed = JSON.parse(jsonText);
+    const cleanedJsonText = jsonText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    const parsed = JSON.parse(cleanedJsonText);
     const rawRecords = Array.isArray(parsed.records) ? parsed.records : [];
-    const seenKeys = /* @__PURE__ */ new Set();
+    const recordIndexByKey = /* @__PURE__ */ new Map();
     const dedupedRecords = [];
     for (let idx = 0; idx < rawRecords.length; idx++) {
       const rec = rawRecords[idx];
@@ -1357,15 +1828,27 @@ RULES:
         entries.push(entry);
       }
       entries.sort((a, b) => a.day - b.day);
-      const normName = String(rec.employeeName || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const normName = String(rec.employeeName || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Z0-9]/g, "");
       if (!normName && entries.length === 0) continue;
       const recMonth = Number.isInteger(rec.month) && rec.month >= 1 && rec.month <= 12 ? rec.month : defaultMonth;
       const recYear = Number.isInteger(rec.year) && rec.year >= 2e3 && rec.year <= 2100 ? rec.year : defaultYear;
       const key = normName ? `${normName}_${recMonth}_${recYear}` : `unnamed_${idx}`;
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
+      const existingIdx = recordIndexByKey.get(key);
+      if (existingIdx !== void 0) {
+        const target = dedupedRecords[existingIdx];
+        const existingDays = new Set(target.entries.map((e) => e.day));
+        const newEntries = entries.filter((e) => !existingDays.has(e.day));
+        const overlapCount = entries.length - newEntries.length;
+        if (newEntries.length > 0 && overlapCount < entries.length * 0.7) {
+          target.entries = [...target.entries, ...newEntries].sort((a, b) => a.day - b.day);
+          if (!target.empNo && rec.empNo) target.empNo = String(rec.empNo).trim();
+        }
+        continue;
+      }
+      recordIndexByKey.set(key, dedupedRecords.length);
+      const cleanedEmployeeName = String(rec.employeeName || "").replace(/\(\s*\d{1,8}\s*\)/g, "").replace(/\s+/g, " ").trim();
       dedupedRecords.push({
-        employeeName: String(rec.employeeName || "").trim(),
+        employeeName: cleanedEmployeeName,
         empNo: String(rec.empNo || "").trim(),
         month: recMonth,
         year: recYear,
@@ -1393,6 +1876,12 @@ RULES:
     if (status === 403 || status === 400 && /api[_ ]?key/i.test(message)) {
       res.status(status).json({
         error: "API key error while reading the PDF. Please check your key in Settings > Secrets."
+      });
+      return;
+    }
+    if (/unusable|unexpected http client error|fetch failed|econnreset|etimedout|socket hang up|terminated/i.test(message)) {
+      res.status(503).json({
+        error: "Temporary connection error while scanning this DTR. Please re-upload the skipped file."
       });
       return;
     }
@@ -1424,13 +1913,53 @@ app.use(
   }
 );
 async function startServer() {
+  if (process.env.PRG_REQUIRE_DESKTOP_GATE === "1" && !process.versions.electron) {
+    throw new Error("Desktop server must be launched by the licensed Payroll Reports Generator runtime.");
+  }
   await initSqliteStore(ADMIN_AUTH_DIR);
   const hasBuiltDist = fs2.existsSync(path2.join(distDir, "index.html"));
-  const serveStatic = isProduction || process.env.NODE_ENV !== "development" && hasBuiltDist && path2.basename(__filename) === "server.js";
+  const serveStatic = isProduction || process.env.NODE_ENV !== "development" && hasBuiltDist && path2.basename(currentFile) === "server.js";
   if (!serveStatic) {
     const { createServer: createViteServer } = await import("vite");
+    const enableHmr = process.env.ENABLE_HMR === "true" && process.env.DISABLE_HMR !== "true";
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      plugins: enableHmr ? [] : [
+        {
+          name: "disable-vite-client-ws",
+          enforce: "post",
+          transform(code, id) {
+            const cleanId = id.split("?")[0].replace(/\\/g, "/");
+            if (cleanId.endsWith("/vite/dist/client/client.mjs")) {
+              return {
+                code: code.replace(
+                  /transport\.connect\(createHMRHandler\(handleMessage\)\);?/g,
+                  "/* HMR WebSocket disabled */"
+                ).replace(
+                  /else\s+throw\s+new\s+SendBeforeConnectError\("send was called before connect"\);?/g,
+                  "else return;"
+                ),
+                map: null
+              };
+            }
+            if (cleanId.includes("pwa-entry-point-loaded")) {
+              return {
+                code: code.replace(
+                  /import\.meta\.hot\.send\([^)]*\);?/g,
+                  "/* dev SW HMR message skipped while HMR is disabled */"
+                ),
+                map: null
+              };
+            }
+            return null;
+          }
+        }
+      ],
+      server: {
+        middlewareMode: true,
+        hmr: enableHmr,
+        ws: enableHmr ? void 0 : false,
+        watch: enableHmr ? {} : null
+      },
       appType: "spa"
     });
     app.use(vite.middlewares);

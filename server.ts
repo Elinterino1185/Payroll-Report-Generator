@@ -3,6 +3,7 @@ import 'dotenv/config';
 import crypto from 'crypto';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
@@ -18,14 +19,20 @@ import {
   upsertSqliteHistorySnapshot,
 } from './serverSqlite';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const currentFile =
+  typeof __filename === 'string' && __filename
+    ? __filename
+    : fileURLToPath(import.meta.url);
+const currentDir =
+  typeof __dirname === 'string' && __dirname
+    ? __dirname
+    : path.dirname(currentFile);
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.BIND_HOST || '0.0.0.0';
 const distDir = process.env.DIST_DIR
   ? path.resolve(process.env.DIST_DIR)
-  : path.resolve(__dirname, 'dist');
+  : path.resolve(currentDir, 'dist');
 const isProduction = process.env.NODE_ENV === 'production';
 
 let cachedGeminiClient: GoogleGenAI | null = null;
@@ -1942,9 +1949,12 @@ app.use(
 );
 
 async function startServer() {
+  if (process.env.PRG_REQUIRE_DESKTOP_GATE === '1' && !process.versions.electron) {
+    throw new Error('Desktop server must be launched by the licensed Payroll Reports Generator runtime.');
+  }
   await initSqliteStore(ADMIN_AUTH_DIR);
   const hasBuiltDist = fs.existsSync(path.join(distDir, 'index.html'));
-  const serveStatic = isProduction || (process.env.NODE_ENV !== 'development' && hasBuiltDist && path.basename(__filename) === 'server.js');
+  const serveStatic = isProduction || (process.env.NODE_ENV !== 'development' && hasBuiltDist && path.basename(currentFile) === 'server.js');
 
   if (!serveStatic) {
     const { createServer: createViteServer } = await import('vite');
@@ -2017,6 +2027,18 @@ async function startServer() {
   app.listen(PORT, HOST, () => {
     console.log(`Payroll Reports Generator server listening on http://${HOST}:${PORT}`);
   });
+
+  if (HOST === '127.0.0.1') {
+    try {
+      const ipv6LoopbackServer = http.createServer(app);
+      ipv6LoopbackServer.on('error', () => {
+        // IPv6 loopback is best-effort for Windows localhost resolution
+      });
+      ipv6LoopbackServer.listen(PORT, '::1');
+    } catch {
+      // Ignore if IPv6 loopback is unavailable
+    }
+  }
 }
 
 startServer().catch((err) => {

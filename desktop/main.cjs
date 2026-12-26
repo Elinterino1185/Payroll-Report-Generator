@@ -1,9 +1,14 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
-const { spawn } = require('child_process');
+const { app, BrowserWindow, ipcMain, shell, utilityProcess } = require('electron');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const path = require('path');
+const {
+  activateSerialOnThisPc,
+  buildLockPageHtml,
+  verifyLicenseOnline,
+  verifyLocalLicense,
+} = require('./license-guard.cjs');
 
 let autoUpdater = null;
 try {
@@ -12,11 +17,47 @@ try {
   autoUpdater = null;
 }
 
-const APP_VERSION = app.getVersion() || '1.0.0';
+const APP_VERSION = app.getVersion() || '1.0.2';
 process.env.APP_VERSION = APP_VERSION;
+
+// Block debugging flags, NODE_OPTIONS injection, or unpacked execution in packaged builds
+function enforceRuntimeIntegrity() {
+  if (!app.isPackaged) return true;
+  const blockedArgPattern = /^--(inspect|inspect-brk|remote-debugging-port|remote-debugging-pipe|js-flags)/i;
+  if (process.argv.some((arg) => blockedArgPattern.test(String(arg || '')))) {
+    return false;
+  }
+  if (process.env.NODE_OPTIONS || process.env.ELECTRON_RUN_AS_NODE) {
+    return false;
+  }
+  if (path.basename(__dirname).toLowerCase() !== 'app.asar') {
+    return false;
+  }
+  return true;
+}
+
+if (!enforceRuntimeIntegrity()) {
+  app.exit(1);
+}
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+}
 
 let mainWindow = null;
 let serverProcess = null;
+let activePort = null;
+let onlineMonitorTimer = null;
+let isLockedState = false;
+let currentLicenseState = null;
+
+app.on('second-instance', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
 
 function findAvailablePort() {
   return new Promise((resolve, reject) => {
@@ -35,7 +76,7 @@ function waitForServer(port, timeoutMs = 15000) {
   const startedAt = Date.now();
   return new Promise((resolve, reject) => {
     const check = () => {
-      const req = http.get(`http://127.0.0.1:${port}/api/health`, (res) => {
+      const req = http.get(`http://localhost:${port}/api/health`, (res) => {
         res.resume();
         if (res.statusCode === 200) {
           resolve();
@@ -62,36 +103,61 @@ function waitForServer(port, timeoutMs = 15000) {
   });
 }
 
+function stopLocalBackend() {
+  if (onlineMonitorTimer) {
+    clearInterval(onlineMonitorTimer);
+    onlineMonitorTimer = null;
+  }
+  if (serverProcess) {
+    try {
+      serverProcess.kill();
+    } catch {}
+    serverProcess = null;
+  }
+  activePort = null;
+}
+
 async function startLocalBackend() {
+  if (serverProcess && activePort) {
+    return activePort;
+  }
   const port = await findAvailablePort();
   const isPackaged = app.isPackaged;
   const serverEntry = isPackaged
-    ? path.join(__dirname, 'server.mjs')
+    ? path.join(__dirname, 'server.cjs')
     : path.resolve(__dirname, '..', 'server.js');
   const distPath = isPackaged
-    ? path.join(process.resourcesPath, 'app-dist')
+    ? path.join(__dirname, 'app-dist')
     : path.resolve(__dirname, '..', 'dist');
   const dataDir = path.join(app.getPath('userData'), 'data');
 
-  serverProcess = spawn(process.execPath, [serverEntry], {
+  serverProcess = utilityProcess.fork(serverEntry, [], {
     env: {
       ...process.env,
-      ELECTRON_RUN_AS_NODE: '1',
       NODE_ENV: 'production',
       PORT: String(port),
       BIND_HOST: '127.0.0.1',
       DIST_DIR: distPath,
       APP_DATA_DIR: dataDir,
+      PRG_REQUIRE_DESKTOP_GATE: isPackaged ? '1' : '0',
     },
     stdio: 'ignore',
-    windowsHide: true,
+    serviceName: 'PayrollReportsLocalServer',
+  });
+
+  serverProcess.on('exit', () => {
+    serverProcess = null;
   });
 
   await waitForServer(port);
+  activePort = port;
   return port;
 }
 
-function createWindow(port) {
+function ensureMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    return mainWindow;
+  }
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
@@ -104,7 +170,34 @@ function createWindow(port) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: !app.isPackaged,
     },
+  });
+
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    const key = String(input.key || '').toUpperCase();
+    const ctrlOrMeta = Boolean(input.control || input.meta);
+    if (
+      input.type === 'keyDown' &&
+      ctrlOrMeta &&
+      input.shift &&
+      !input.alt &&
+      (key === 'K' || input.code === 'KeyK') &&
+      !isLockedState
+    ) {
+      event.preventDefault();
+      mainWindow.webContents.send('app:toggle-mother-console');
+      return;
+    }
+    if (app.isPackaged) {
+      if (
+        key === 'F12' ||
+        (ctrlOrMeta && input.shift && (key === 'I' || key === 'J' || key === 'C')) ||
+        (ctrlOrMeta && key === 'U')
+      ) {
+        event.preventDefault();
+      }
+    }
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -141,6 +234,7 @@ function createWindow(port) {
             contextIsolation: true,
             nodeIntegration: false,
             sandbox: true,
+            devTools: !app.isPackaged,
           },
         },
       };
@@ -152,7 +246,42 @@ function createWindow(port) {
     return { action: 'deny' };
   });
 
-  mainWindow.loadURL(`http://127.0.0.1:${port}`);
+  return mainWindow;
+}
+
+function showLockWindow(reason, fingerprint) {
+  isLockedState = true;
+  stopLocalBackend();
+  const win = ensureMainWindow();
+  const html = buildLockPageHtml(reason, fingerprint);
+  win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+}
+
+async function bootLicensedWorkspace(licenseCheck) {
+  isLockedState = false;
+  currentLicenseState = licenseCheck;
+  const port = await startLocalBackend();
+  const win = ensureMainWindow();
+  await win.loadURL(`http://localhost:${port}`);
+
+  const runOnlineCheck = async () => {
+    if (isLockedState || !currentLicenseState?.receipt) return;
+    const onlineResult = await verifyLicenseOnline(
+      app,
+      currentLicenseState.receipt,
+      currentLicenseState.fingerprint
+    );
+    if (onlineResult.status === 'revoked') {
+      currentLicenseState = null;
+      showLockWindow(onlineResult.reason, licenseCheck.fingerprint);
+    }
+  };
+
+  void runOnlineCheck();
+  if (onlineMonitorTimer) clearInterval(onlineMonitorTimer);
+  onlineMonitorTimer = setInterval(() => {
+    void runOnlineCheck();
+  }, 5 * 60 * 1000);
 }
 
 let updateDownloadedVersion = null;
@@ -223,7 +352,42 @@ if (autoUpdater) {
   });
 }
 
+ipcMain.handle('license:status', () => {
+  if (!app.isPackaged && process.platform !== 'win32') {
+    return { licensed: true, devBypass: true };
+  }
+  const check = verifyLocalLicense(app);
+  return {
+    licensed: check.valid && !isLockedState,
+    serial: check.receipt?.serial || '',
+    schoolName: check.receipt?.schoolName || '',
+    schoolId: check.receipt?.schoolId || '',
+    fingerprintPrefix: String(check.fingerprint || '').slice(0, 12).toUpperCase(),
+  };
+});
+
+ipcMain.handle('license:activate', async (_event, payload) => {
+  const result = await activateSerialOnThisPc(app, payload);
+  if (!result.ok) {
+    return { ok: false, error: result.error };
+  }
+  const check = verifyLocalLicense(app);
+  if (!check.valid) {
+    return { ok: false, error: check.reason || 'License verification failed after activation.' };
+  }
+  await bootLicensedWorkspace(check);
+  return { ok: true };
+});
+
 ipcMain.handle('app:check-for-updates', async () => {
+  if (isLockedState) {
+    return {
+      available: false,
+      error: true,
+      version: APP_VERSION,
+      message: 'Activate this PC first before checking for updates.',
+    };
+  }
   if (updateDownloadedVersion) {
     return {
       available: true,
@@ -274,15 +438,37 @@ ipcMain.handle('app:check-for-updates', async () => {
 });
 
 ipcMain.handle('app:quit-and-install', () => {
-  if (autoUpdater) {
+  if (autoUpdater && !isLockedState) {
     autoUpdater.quitAndInstall();
   }
 });
 
 app.whenReady().then(async () => {
   try {
-    const port = await startLocalBackend();
-    createWindow(port);
+    if (!app.isPackaged && process.platform !== 'win32') {
+      const port = await startLocalBackend();
+      const win = ensureMainWindow();
+      await win.loadURL(`http://localhost:${port}`);
+      return;
+    }
+
+    const localCheck = verifyLocalLicense(app);
+    if (!localCheck.valid) {
+      showLockWindow(localCheck.reason, localCheck.fingerprint);
+      return;
+    }
+
+    const onlineCheck = await verifyLicenseOnline(
+      app,
+      localCheck.receipt,
+      localCheck.fingerprint
+    );
+    if (onlineCheck.status === 'revoked') {
+      showLockWindow(onlineCheck.reason, localCheck.fingerprint);
+      return;
+    }
+
+    await bootLicensedWorkspace(localCheck);
   } catch (err) {
     console.error('Desktop startup error:', err);
     app.quit();
@@ -296,10 +482,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => {
-  if (serverProcess && !serverProcess.killed) {
-    serverProcess.kill();
-    serverProcess = null;
-  }
+  stopLocalBackend();
 });
 
 app.on('window-all-closed', () => {

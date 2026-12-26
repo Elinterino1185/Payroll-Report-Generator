@@ -3,7 +3,8 @@ import { createRequire } from 'module';
 import path from 'path';
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 
-const require = createRequire(import.meta.url);
+const nodeRequire =
+  typeof require === 'function' ? require : createRequire(import.meta.url);
 const DB_FILENAME = 'payroll-reports.db';
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'ascii');
 
@@ -22,8 +23,10 @@ let dbFilePath = '';
 let initPromise: Promise<Database> | null = null;
 
 function resolveWasmDir(): string {
-  const entry = require.resolve('sql.js/dist/sql-wasm.js');
-  return path.dirname(entry);
+  const entry = nodeRequire.resolve('sql.js/dist/sql-wasm.js');
+  const dir = path.dirname(entry);
+  const unpackedDir = dir.replace(/app\.asar([\\/])/i, 'app.asar.unpacked$1');
+  return unpackedDir !== dir && fs.existsSync(unpackedDir) ? unpackedDir : dir;
 }
 
 function ensureSchema(db: Database): void {

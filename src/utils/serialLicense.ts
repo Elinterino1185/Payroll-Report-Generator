@@ -33,6 +33,8 @@ export interface SerialKeyRecord {
   status: SerialKeyStatus;
   note: string;
   usedMachine: string;
+  machineFingerprint: string;
+  activationToken: string;
   activationCount: number;
   createdBy: string;
   createdAt: string | null;
@@ -113,6 +115,8 @@ export async function listSerialKeys(maxCount = 200): Promise<SerialKeyRecord[]>
         status,
         note: String(data.note || ''),
         usedMachine: String(data.usedMachine || ''),
+        machineFingerprint: String(data.machineFingerprint || ''),
+        activationToken: String(data.activationToken || ''),
         activationCount: Number(data.activationCount || 0),
         createdBy: String(data.createdBy || ''),
         createdAt: formatFirestoreTimestamp(data.createdAt),
@@ -170,6 +174,8 @@ export async function generateSerialKeys(
           status: 'available',
           note: cleanNote,
           usedMachine: '',
+          machineFingerprint: '',
+          activationToken: '',
           activationCount: 0,
           createdBy: uid,
           createdAt: serverTimestamp(),
@@ -224,6 +230,8 @@ export async function reactivateSerialKey(code: string): Promise<void> {
     await updateDoc(doc(db, SERIAL_KEYS_COLLECTION, cleanCode), {
       status: 'available',
       usedMachine: '',
+      machineFingerprint: '',
+      activationToken: '',
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -240,6 +248,8 @@ export async function revokeSerialKey(code: string): Promise<void> {
   try {
     await updateDoc(doc(db, SERIAL_KEYS_COLLECTION, cleanCode), {
       status: 'revoked',
+      machineFingerprint: '',
+      activationToken: '',
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

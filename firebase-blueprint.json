@@ -64,6 +64,18 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp of the most recent activation (or null if unused)."
+        },
+        "machineFingerprint": {
+          "type": "string",
+          "description": "SHA-256 hardware fingerprint binding the serial key to a single Windows PC (empty when available).",
+          "maxLength": 64,
+          "pattern": "^([a-f0-9]{64})?$"
+        },
+        "activationToken": {
+          "type": "string",
+          "description": "Per-activation cryptographic token rotated on each activation or reactivation to detect duplicated/revoked installs.",
+          "maxLength": 64,
+          "pattern": "^([A-Za-z0-9]{32,64})?$"
         }
       },
       "required": [

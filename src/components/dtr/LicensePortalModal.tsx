@@ -789,6 +789,14 @@ export function LicensePortalContent({
                             </div>
                             <div className="text-[11px]">
                               {item.usedAt ? `Last used ${formatDateTime(item.usedAt)}` : `Created ${formatDateTime(item.createdAt)}`}
+                              {item.machineFingerprint ? (
+                                <span
+                                  title={`Hardware ID: ${item.machineFingerprint}`}
+                                  className="ml-1.5 font-mono text-[10px] text-teal-700 dark:text-[#7fd4b8]"
+                                >
+                                  · PC #{item.machineFingerprint.slice(0, 8).toUpperCase()}
+                                </span>
+                              ) : null}
                             </div>
                           </td>
                           <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
@@ -809,6 +817,7 @@ export function LicensePortalContent({
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => void handleReactivate(item.code)}
+                                  title="Release current PC lock so this key can be activated on one new PC"
                                   className="inline-flex items-center gap-1 rounded-md bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-teal-800 disabled:opacity-60 dark:bg-teal-600 dark:hover:bg-teal-500"
                                 >
                                   {isBusy ? (
@@ -819,7 +828,7 @@ export function LicensePortalContent({
                                   Reactivate
                                 </button>
                               )}
-                              {item.status === 'available' && (
+                              {item.status !== 'revoked' && (
                                 <button
                                   type="button"
                                   disabled={isBusy}
