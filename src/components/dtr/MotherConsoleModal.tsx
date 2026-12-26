@@ -447,7 +447,9 @@ function MotherConsoleContent({
         const host = typeof window !== 'undefined' ? window.location.hostname : 'this host';
         setNotice({
           type: 'err',
-          text: `This address (${host}) is not authorized for Google Sign-In yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, or install the updated desktop build that opens on localhost.`,
+          text: window.desktopApp?.isDesktop
+            ? 'Please install the latest desktop update so Google Sign-In uses the built-in desktop verification flow.'
+            : `This address (${host}) is not authorized for Google Sign-In yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`,
         });
       } else if (code === 'auth/popup-blocked') {
         setNotice({

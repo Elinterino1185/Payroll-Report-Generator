@@ -1,6 +1,12 @@
 import firebaseConfig from '../../firebase-applet-config.json';
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithCredential,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
@@ -76,7 +82,26 @@ async function testConnection(): Promise<void> {
 
 void testConnection();
 
-export const signInWithGoogle = () => signInWithPopup(auth, googleAuthProvider);
+export async function signInWithGoogle() {
+  if (typeof window !== 'undefined' && window.desktopApp?.signInWithGoogleDesktop) {
+    const res = await window.desktopApp.signInWithGoogleDesktop();
+    if (!res?.ok) {
+      const err = new Error(
+        res?.error || 'Google sign-in was cancelled or failed.'
+      ) as Error & { code?: string };
+      if (res?.cancelled) {
+        err.code = 'auth/popup-closed-by-user';
+      }
+      throw err;
+    }
+    const credential = GoogleAuthProvider.credential(
+      res.idToken || undefined,
+      res.accessToken || undefined
+    );
+    return signInWithCredential(auth, credential);
+  }
+  return signInWithPopup(auth, googleAuthProvider);
+}
 export const logOut = () => signOut(auth);
 
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {

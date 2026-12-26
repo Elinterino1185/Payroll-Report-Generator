@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('desktopApp', {
   quitAndInstallUpdate: () => ipcRenderer.invoke('app:quit-and-install'),
   getLicenseStatus: () => ipcRenderer.invoke('license:status'),
   activateLicense: (payload) => ipcRenderer.invoke('license:activate', payload),
+  signInWithGoogleDesktop: (options) => ipcRenderer.invoke('auth:google-sign-in', options),
   onUpdateStatus: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = (_event, payload) => callback(payload);

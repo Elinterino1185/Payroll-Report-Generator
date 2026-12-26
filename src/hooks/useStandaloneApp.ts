@@ -29,6 +29,17 @@ export interface DesktopBridge {
     message: string;
   }>;
   quitAndInstallUpdate?: () => void;
+  signInWithGoogleDesktop?: (options?: {
+    scopes?: string[];
+    loginHint?: string;
+  }) => Promise<{
+    ok: boolean;
+    cancelled?: boolean;
+    idToken?: string;
+    accessToken?: string;
+    email?: string;
+    error?: string;
+  }>;
   onUpdateStatus?: (callback: (payload: DesktopUpdateStatusEvent) => void) => () => void;
   onToggleMotherConsole?: (callback: () => void) => () => void;
 }

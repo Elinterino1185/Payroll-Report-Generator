@@ -2,6 +2,7 @@ import { initializeApp, getApps } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  signInWithCredential,
   signInWithPopup,
   signOut,
   type Auth,
@@ -61,6 +62,38 @@ export async function connectGmailForSending(loginHint?: string): Promise<{ emai
     params.login_hint = cleanHint;
   }
   provider.setCustomParameters(params);
+
+  if (typeof window !== 'undefined' && window.desktopApp?.signInWithGoogleDesktop) {
+    const res = await window.desktopApp.signInWithGoogleDesktop({
+      scopes: [GMAIL_SEND_SCOPE],
+      loginHint: cleanHint && isValidEmailAddress(cleanHint) ? cleanHint : undefined,
+    });
+    if (!res?.ok) {
+      throw new Error(
+        res?.cancelled
+          ? 'Google sign-in was cancelled before finishing. Click Sign in with Google to try again.'
+          : res?.error || 'Google sign-in failed. Please try again.'
+      );
+    }
+    let emailFromAuth = res.email || '';
+    if (res.idToken || res.accessToken) {
+      const credential = GoogleAuthProvider.credential(
+        res.idToken || undefined,
+        res.accessToken || undefined
+      );
+      const result = await signInWithCredential(auth, credential);
+      emailFromAuth = result.user.email || emailFromAuth;
+    }
+    const desktopAccessToken = res.accessToken || null;
+    if (!desktopAccessToken) {
+      throw new Error(
+        'Google did not return a Gmail sending token. Please try signing in again and approve the Gmail send permission.'
+      );
+    }
+    cachedAccessToken = desktopAccessToken;
+    cachedGoogleEmail = emailFromAuth || cleanHint || 'Connected Google Account';
+    return { email: cachedGoogleEmail };
+  }
 
   let result;
   try {

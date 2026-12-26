@@ -1,8 +1,10 @@
 const { app, BrowserWindow, ipcMain, net: electronNet, shell, utilityProcess } = require('electron');
 const fs = require('fs');
 const http = require('http');
+const https = require('https');
 const net = require('net');
 const path = require('path');
+const firebaseAppletConfig = require('../firebase-applet-config.json');
 const {
   activateSerialOnThisPc,
   buildLockPageHtml,
@@ -463,6 +465,234 @@ ipcMain.handle('app:quit-and-install', () => {
   if (autoUpdater && !isLockedState) {
     // Silent in-place build update (true) + auto-relaunch after patching (true) — no reinstall wizard or SN prompt
     autoUpdater.quitAndInstall(true, true);
+  }
+});
+
+function httpsJsonRequest(method, urlStr, bodyObj = null, timeoutMs = 20000) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(urlStr);
+    const bodyBuf = bodyObj ? Buffer.from(JSON.stringify(bodyObj), 'utf8') : null;
+    const req = https.request(
+      {
+        hostname: parsed.hostname,
+        port: 443,
+        path: `${parsed.pathname}${parsed.search}`,
+        method,
+        timeout: timeoutMs,
+        headers: bodyBuf
+          ? {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Content-Length': bodyBuf.length,
+            }
+          : {},
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let json = null;
+          try {
+            json = text ? JSON.parse(text) : null;
+          } catch {
+            json = null;
+          }
+          resolve({ status: res.statusCode || 0, json });
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('NETWORK_TIMEOUT')));
+    req.on('error', reject);
+    if (bodyBuf) req.write(bodyBuf);
+    req.end();
+  });
+}
+
+async function runDesktopGoogleOAuth(options = {}) {
+  const apiKey = String(firebaseAppletConfig?.apiKey || '').trim();
+  const authDomain = String(firebaseAppletConfig?.authDomain || '').trim();
+  if (!apiKey || !authDomain) {
+    return { ok: false, error: 'Firebase authentication configuration is missing.' };
+  }
+
+  const scopes = Array.isArray(options.scopes)
+    ? options.scopes.map((s) => String(s || '').trim()).filter(Boolean)
+    : [];
+  const loginHint = typeof options.loginHint === 'string' ? options.loginHint.trim() : '';
+
+  const continueUri = `https://${authDomain}/__/auth/handler`;
+  let createRes;
+  try {
+    createRes = await httpsJsonRequest(
+      'POST',
+      `https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=${encodeURIComponent(apiKey)}`,
+      {
+        continueUri,
+        providerId: 'google.com',
+        authFlowType: 'CODE_FLOW',
+        ...(scopes.length > 0 ? { oauthScope: scopes.join(' ') } : {}),
+        customParameter: {
+          prompt: 'select_account',
+          ...(loginHint ? { login_hint: loginHint } : {}),
+        },
+      }
+    );
+  } catch {
+    return { ok: false, error: 'Unable to reach Google Sign-In servers. Check your internet connection and try again.' };
+  }
+
+  const authUri = createRes?.json?.authUri;
+  const sessionId = createRes?.json?.sessionId;
+  if (createRes?.status !== 200 || !authUri || !sessionId) {
+    const serverMsg = createRes?.json?.error?.message || 'Unable to start Google Sign-In.';
+    return { ok: false, error: serverMsg };
+  }
+
+  const callbackUrl = await new Promise((resolve) => {
+    const parentWin = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const authWin = new BrowserWindow({
+      width: 520,
+      height: 680,
+      parent: parentWin,
+      modal: Boolean(parentWin),
+      title: 'Sign in with Google — Payroll Reports Generator',
+      autoHideMenuBar: true,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        devTools: !app.isPackaged,
+      },
+    });
+
+    const baseUa = authWin.webContents.getUserAgent() || '';
+    const cleanUa = baseUa
+      .replace(/\s*Electron\/\S+/gi, '')
+      .replace(/\s*Payroll Reports Generator\/\S+/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (cleanUa) {
+      authWin.webContents.setUserAgent(cleanUa);
+    }
+
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (!authWin.isDestroyed()) {
+        authWin.close();
+      }
+      resolve(result);
+    };
+
+    const isHandlerUrl = (rawUrl) => {
+      try {
+        const parsed = new URL(rawUrl);
+        return parsed.origin === `https://${authDomain}` && parsed.pathname === '/__/auth/handler';
+      } catch {
+        return false;
+      }
+    };
+
+    const inspectNavigation = (event, targetUrl) => {
+      if (!isHandlerUrl(targetUrl)) return;
+      if (event && typeof event.preventDefault === 'function') {
+        event.preventDefault();
+      }
+      finish({ url: targetUrl });
+    };
+
+    authWin.webContents.on('will-redirect', inspectNavigation);
+    authWin.webContents.on('will-navigate', inspectNavigation);
+    authWin.webContents.on('did-navigate', (_event, targetUrl) => {
+      inspectNavigation(null, targetUrl);
+    });
+
+    authWin.webContents.setWindowOpenHandler(({ url }) => {
+      if (url && url.startsWith('https://')) {
+        try {
+          const host = new URL(url).hostname.toLowerCase();
+          if (host === 'accounts.google.com') {
+            return { action: 'allow' };
+          }
+        } catch {}
+        shell.openExternal(url);
+      }
+      return { action: 'deny' };
+    });
+
+    authWin.on('closed', () => {
+      finish({ cancelled: true });
+    });
+
+    void authWin.loadURL(authUri);
+  });
+
+  if (callbackUrl.cancelled || !callbackUrl.url) {
+    return {
+      ok: false,
+      cancelled: true,
+      error: 'Google sign-in was cancelled before finishing.',
+    };
+  }
+
+  try {
+    const parsedCallback = new URL(callbackUrl.url);
+    const oauthErr = parsedCallback.searchParams.get('error');
+    if (oauthErr) {
+      return {
+        ok: false,
+        cancelled: oauthErr === 'access_denied',
+        error:
+          oauthErr === 'access_denied'
+            ? 'Google sign-in was cancelled before finishing.'
+            : `Google sign-in failed (${oauthErr}).`,
+      };
+    }
+  } catch {}
+
+  let idpRes;
+  try {
+    idpRes = await httpsJsonRequest(
+      'POST',
+      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${encodeURIComponent(apiKey)}`,
+      {
+        requestUri: callbackUrl.url,
+        sessionId,
+        returnSecureToken: true,
+        returnIdpCredential: true,
+      }
+    );
+  } catch {
+    return { ok: false, error: 'Unable to complete Google sign-in verification. Please try again.' };
+  }
+
+  if (idpRes?.status !== 200 || !idpRes?.json) {
+    const msg = idpRes?.json?.error?.message || 'Google sign-in verification failed.';
+    return { ok: false, error: msg };
+  }
+
+  const idToken = String(idpRes.json.oauthIdToken || '');
+  const accessToken = String(idpRes.json.oauthAccessToken || '');
+  const email = String(idpRes.json.email || '');
+  if (!idToken && !accessToken) {
+    return { ok: false, error: 'Google did not return valid sign-in credentials. Please try again.' };
+  }
+
+  return { ok: true, idToken, accessToken, email };
+}
+
+ipcMain.handle('auth:google-sign-in', async (_event, options) => {
+  if (isLockedState) {
+    return { ok: false, error: 'Activate this PC first before signing in.' };
+  }
+  try {
+    return await runDesktopGoogleOAuth(options || {});
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Google sign-in failed.',
+    };
   }
 });
 
