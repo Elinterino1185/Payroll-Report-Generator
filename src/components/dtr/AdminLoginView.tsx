@@ -21,15 +21,17 @@ import {
   SECURITY_QUESTION_PRESETS,
   setupAdminAccount,
 } from '../../utils/adminAuth';
+import { AppThemeId, isDarkTheme } from '../../utils/themes';
 
 interface AdminLoginViewProps {
   settings: SchoolSettings;
   needsSetup: boolean;
   configuredViaEnv: boolean;
-  theme: 'day' | 'dusk';
-  onChangeTheme: (theme: 'day' | 'dusk') => void;
+  theme: AppThemeId;
+  onChangeTheme: (theme: AppThemeId) => void;
   onAuthenticated: (session: {
     username: string;
+    email: string;
     configuredViaEnv: boolean;
     hasSecurityQuestions: boolean;
   }) => void;
@@ -47,6 +49,7 @@ export function AdminLoginView({
 }: AdminLoginViewProps) {
   const [mode, setMode] = useState<'auth' | 'forgot'>('auth');
   const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -83,9 +86,22 @@ export function AdminLoginView({
     setErrorMsg(null);
 
     const trimmedUser = username.trim();
+    const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedUser) {
       setErrorMsg('Please enter an administrator username.');
       return;
+    }
+    if (needsSetup) {
+      const emailOk =
+        trimmedEmail.length >= 5 &&
+        trimmedEmail.length <= 254 &&
+        /^[^\s@<>(),;:"']+@[^\s@<>(),;:"']+\.[^\s@<>(),;:"']+$/.test(trimmedEmail);
+      if (!emailOk) {
+        setErrorMsg(
+          'Please enter a valid email address (your DepEd email, school email, or Gmail).'
+        );
+        return;
+      }
     }
     if (!password) {
       setErrorMsg('Please enter your password.');
@@ -118,13 +134,14 @@ export function AdminLoginView({
     setIsSubmitting(true);
     try {
       const session = needsSetup
-        ? await setupAdminAccount(trimmedUser, password, [
+        ? await setupAdminAccount(trimmedUser, trimmedEmail, password, [
             { question: resolvedQ1, answer: a1 },
             { question: resolvedQ2, answer: a2 },
           ])
         : await loginAdmin(trimmedUser, password);
       onAuthenticated({
         username: session.username,
+        email: session.email,
         configuredViaEnv: session.configuredViaEnv,
         hasSecurityQuestions: session.hasSecurityQuestions,
       });
@@ -191,6 +208,7 @@ export function AdminLoginView({
       );
       onAuthenticated({
         username: session.username,
+        email: session.email,
         configuredViaEnv: session.configuredViaEnv,
         hasSecurityQuestions: session.hasSecurityQuestions,
       });
@@ -224,9 +242,9 @@ export function AdminLoginView({
         <button
           type="button"
           onClick={() => onChangeTheme('day')}
-          aria-pressed={theme === 'day'}
+          aria-pressed={!isDarkTheme(theme)}
           className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-            theme === 'day'
+            !isDarkTheme(theme)
               ? 'bg-teal-700 text-white'
               : 'text-[var(--app-ink-muted)] hover:text-[var(--app-ink)]'
           }`}
@@ -237,9 +255,9 @@ export function AdminLoginView({
         <button
           type="button"
           onClick={() => onChangeTheme('dusk')}
-          aria-pressed={theme === 'dusk'}
+          aria-pressed={isDarkTheme(theme)}
           className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-            theme === 'dusk'
+            isDarkTheme(theme)
               ? 'bg-teal-600 text-white'
               : 'text-[var(--app-ink-muted)] hover:text-[var(--app-ink)]'
           }`}
@@ -545,6 +563,31 @@ export function AdminLoginView({
                 className="mt-1.5 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3.5 py-2.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none disabled:opacity-60"
               />
             </div>
+
+            {needsSetup && (
+              <div>
+                <label
+                  htmlFor="admin-email"
+                  className="block text-xs font-semibold text-[var(--app-ink-secondary)]"
+                >
+                  Email Address <span className="font-normal text-[var(--app-ink-muted)]">(DepEd or school email)</span>
+                </label>
+                <input
+                  id="admin-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@deped.gov.ph or school@gmail.com"
+                  disabled={isSubmitting}
+                  className="mt-1.5 w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3.5 py-2.5 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none disabled:opacity-60"
+                />
+                <p className="mt-1 text-[11px] leading-snug text-[var(--app-ink-muted)]">
+                  Any valid email works (individual DepEd, school email, or Gmail). Pre-filled when sending employee DTR emails.
+                </p>
+              </div>
+            )}
 
             <div>
               <div className="flex items-center justify-between gap-2">

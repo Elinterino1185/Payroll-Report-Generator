@@ -31,13 +31,56 @@ export function getGmailConnection(): { connected: boolean; email: string | null
   };
 }
 
-export async function connectGmailForSending(): Promise<{ email: string }> {
+const STORAGE_PREFERRED_SENDER_EMAIL = 'payroll_reports_preferred_sender_email_v1';
+
+export function loadPreferredSenderEmail(): string {
+  try {
+    return (localStorage.getItem(STORAGE_PREFERRED_SENDER_EMAIL) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function savePreferredSenderEmail(email: string): void {
+  try {
+    const clean = email.trim();
+    if (clean) localStorage.setItem(STORAGE_PREFERRED_SENDER_EMAIL, clean);
+    else localStorage.removeItem(STORAGE_PREFERRED_SENDER_EMAIL);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export async function connectGmailForSending(loginHint?: string): Promise<{ email: string }> {
   const auth = getFirebaseAuthInstance();
   const provider = new GoogleAuthProvider();
   provider.addScope(GMAIL_SEND_SCOPE);
-  provider.setCustomParameters({ prompt: 'select_account' });
+  const cleanHint = (loginHint || '').trim();
+  const params: Record<string, string> = { prompt: 'select_account' };
+  if (cleanHint && isValidEmailAddress(cleanHint)) {
+    params.login_hint = cleanHint;
+  }
+  provider.setCustomParameters(params);
 
-  const result = await signInWithPopup(auth, provider);
+  let result;
+  try {
+    result = await signInWithPopup(auth, provider);
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/popup-blocked') {
+      throw new Error('The Google sign-in window was blocked. Please allow pop-ups and try again.');
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw new Error('Google sign-in was cancelled before finishing. Click Sign in with Google to try again.');
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error(
+        `This app address (${window.location.hostname}) is not authorized yet for Google Sign-In. Please open the web app URL or add this host to your authorized domains.`
+      );
+    }
+    throw err;
+  }
+
   const credential = GoogleAuthProvider.credentialFromResult(result);
   const accessToken = credential?.accessToken || null;
 
@@ -48,7 +91,7 @@ export async function connectGmailForSending(): Promise<{ email: string }> {
   }
 
   cachedAccessToken = accessToken;
-  cachedGoogleEmail = result.user.email || 'Connected Google Account';
+  cachedGoogleEmail = result.user.email || cleanHint || 'Connected Google Account';
   return { email: cachedGoogleEmail };
 }
 
@@ -431,6 +474,64 @@ export async function sendEmployeeDtrEmail(
     throw new Error(errText);
   }
 
+  const data = (await res.json()) as { id?: string };
+  return { id: String(data.id || '') };
+}
+
+export async function sendPlainEmailViaGmail(params: {
+  to: string;
+  subject: string;
+  plainText: string;
+  replyTo?: string;
+}): Promise<{ id: string }> {
+  const token = cachedAccessToken;
+  if (!token) {
+    throw new Error('Gmail is not connected. Please use Send via Email App or connect Gmail first.');
+  }
+  const recipient = sanitizeHeaderValue(params.to);
+  if (!isValidEmailAddress(recipient)) {
+    throw new Error('Invalid recipient email address.');
+  }
+  const headers: string[] = [
+    `To: ${recipient}`,
+    `Subject: ${encodeMimeHeaderUtf8(params.subject)}`,
+  ];
+  const replyTo = sanitizeHeaderValue(params.replyTo || '');
+  if (replyTo && isValidEmailAddress(replyTo)) {
+    headers.push(`Reply-To: ${replyTo}`);
+  }
+  headers.push(
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    params.plainText
+  );
+
+  const raw = toBase64UrlUtf8(headers.join('\r\n'));
+  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ raw }),
+  });
+
+  if (res.status === 401) {
+    clearGmailAccessToken();
+    throw new Error('Your Gmail session expired. Please reconnect Gmail or use Send via Email App.');
+  }
+  if (!res.ok) {
+    let errText = `Gmail API returned HTTP ${res.status}.`;
+    try {
+      const json = (await res.json()) as { error?: { message?: string } };
+      if (json.error?.message) errText = json.error.message;
+    } catch {
+      // Ignore
+    }
+    throw new Error(errText);
+  }
   const data = (await res.json()) as { id?: string };
   return { id: String(data.id || '') };
 }

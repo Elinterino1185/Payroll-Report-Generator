@@ -147,11 +147,44 @@ export async function importDataSetFromExcel(
     fri: dayStartCols.fri ?? 23,
   };
 
+  const emailCol = findColIdx([
+    /\bdeped\s*e-?mail\b/,
+    /\be-?mail\s*add(ress)?\b/,
+    /\be-?mail\b/,
+    /\bgmail\b/,
+  ]);
   const genderCol = findColIdx([/\bgender\b/, /\bsex\b/]);
   const civilCol = findColIdx([/\bcivil\s*status\b/, /\bmarital\s*status\b/, /^civil$/]);
   const soloParentCol = findColIdx([/\bsolo\s*parent\b/, /\bsoloparent\b/]);
   const categoryCol = findColIdx([/\bpersonnel\s*(cat|type|class)/, /\bclassification\b/, /^category$/]);
   const scheduleTypeCol = findColIdx([/\bschedule\s*type\b/, /\bsched(ule)?\s*mode\b/, /\bwork\s*sched(ule)?\b/]);
+
+  const EMAIL_EXTRACT_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+  const extractEmailFromCell = (rIdx: number, cIdx: number): string => {
+    if (cIdx < 0) return '';
+    const addr = XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
+    const cell = ws?.[addr] as (XLSX.CellObject & { l?: { Target?: string } }) | undefined;
+    const candidates: string[] = [];
+    if (cell?.l?.Target) {
+      candidates.push(
+        String(cell.l.Target)
+          .replace(/^mailto:/i, '')
+          .split('?')[0]
+      );
+    }
+    if (cell?.w) candidates.push(String(cell.w));
+    if (cell?.v !== undefined && cell?.v !== null) candidates.push(String(cell.v));
+    if (rows[rIdx]?.[cIdx] !== undefined && rows[rIdx]?.[cIdx] !== null) {
+      candidates.push(String(rows[rIdx][cIdx]));
+    }
+    for (const raw of candidates) {
+      const cleaned = raw.replace(/\u00A0/g, ' ').trim();
+      if (!cleaned) continue;
+      const match = cleaned.match(EMAIL_EXTRACT_RE);
+      if (match) return match[0].trim();
+    }
+    return '';
+  };
 
   const parseGender = (raw: unknown): Gender | undefined => {
     const v = String(raw ?? '').trim().toUpperCase();
@@ -283,7 +316,20 @@ export async function importDataSetFromExcel(
         : Number(String(salaryRaw ?? '').replace(/[₱$,\s]/g, '')) || 0;
 
     const dob = formatExcelDate(row[5]);
-    const email = String(row[6] ?? '').trim();
+    let email = extractEmailFromCell(r, emailCol);
+    if (!email) {
+      email = extractEmailFromCell(r, 6);
+    }
+    if (!email) {
+      for (let c = 0; c < row.length; c++) {
+        if (c === emailCol || c === 6) continue;
+        const found = extractEmailFromCell(r, c);
+        if (found) {
+          email = found;
+          break;
+        }
+      }
+    }
 
     let foundFlexMarker = false;
     let foundAnyScheduleTime = false;
@@ -1588,6 +1634,56 @@ export function exportForm7AndMpwrsExcel(
     const safeMonth = `${MONTH_NAMES[month - 1]}_${year}`;
     const buffer = await wb.xlsx.writeBuffer();
     triggerExcelDownload(buffer, `Form7_MPWRS_${safeMonth}.xlsx`);
+  })();
+}
+
+/**
+ * Export ALL 6 official DepEd reports in a single formatted workbook (.xlsx):
+ * JHS Payroll | SHS Payroll | JHS-MPWRS | SHS-MPWRS | JHS TRANSMITTAL | SHS TRANSMITTAL
+ * Preserves exact folio page setup (13"x8.5" landscape / 8"x13" portrait), margins, borders,
+ * formulas, school logo, and signatories.
+ */
+export function exportAllReportsExcel(
+  summaries: ComputedEmployeeSummary[],
+  settings: SchoolSettings,
+  month: number,
+  year: number,
+  hideNoneRowsForMpwrs = false
+): void {
+  void (async () => {
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Payroll Reports Generator';
+    wb.created = new Date();
+    const monthLabel = `${MONTH_NAMES[month - 1]} ${year}`;
+
+    const jhsList = summaries
+      .filter((s) => resolvePayrollGroup(s.employee) === 'JHS')
+      .sort((a, b) => compareByOldestEmpNo(a.employee, b.employee));
+    const shsList = summaries
+      .filter((s) => resolvePayrollGroup(s.employee) === 'SHS')
+      .sort((a, b) => compareByOldestEmpNo(a.employee, b.employee));
+
+    const filterMpwrs = (list: ComputedEmployeeSummary[]) =>
+      hideNoneRowsForMpwrs
+        ? list.filter(
+            (s) =>
+              s.form7TotalMins > 0 ||
+              s.reasonText.toUpperCase() !== 'NONE' ||
+              s.divisionActionText.toUpperCase() !== 'NONE' ||
+              Boolean(s.statusNote)
+          )
+        : list;
+
+    buildOfficialReportWorksheet(wb, 'JHS Payroll', 'jhs_form7', jhsList, settings, monthLabel);
+    buildOfficialReportWorksheet(wb, 'SHS Payroll', 'shs_form7', shsList, settings, monthLabel);
+    buildOfficialReportWorksheet(wb, 'JHS-MPWRS', 'jhs_mpwrs', filterMpwrs(jhsList), settings, monthLabel);
+    buildOfficialReportWorksheet(wb, 'SHS-MPWRS', 'shs_mpwrs', filterMpwrs(shsList), settings, monthLabel);
+    buildTransmittalWorksheet(wb, 'JHS TRANSMITTAL', 'JHS', jhsList, settings, monthLabel);
+    buildTransmittalWorksheet(wb, 'SHS TRANSMITTAL', 'SHS', shsList, settings, monthLabel);
+
+    const safeMonth = `${MONTH_NAMES[month - 1]}_${year}`;
+    const buffer = await wb.xlsx.writeBuffer();
+    triggerExcelDownload(buffer, `All_Reports_${safeMonth}.xlsx`);
   })();
 }
 

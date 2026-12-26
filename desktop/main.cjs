@@ -108,6 +108,44 @@ function createWindow(port) {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    const isAuthPopup = (() => {
+      if (!url || url === 'about:blank') return true;
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== 'https:') return false;
+        const host = parsed.hostname.toLowerCase();
+        if (host === 'accounts.google.com' || host === 'apis.google.com' || host === 'oauth2.googleapis.com') {
+          return true;
+        }
+        if (
+          (host.endsWith('.firebaseapp.com') || host.endsWith('.web.app')) &&
+          parsed.pathname.startsWith('/__/auth/')
+        ) {
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
+      }
+    })();
+
+    if (isAuthPopup) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 680,
+          parent: mainWindow,
+          autoHideMenuBar: true,
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        },
+      };
+    }
+
     if (url.startsWith('https://') || url.startsWith('http://')) {
       shell.openExternal(url);
     }
@@ -132,7 +170,7 @@ if (autoUpdater) {
   autoUpdater.on('checking-for-update', () => {
     sendUpdateStatus({
       status: 'checking',
-      message: `Checking GitHub Releases for updates (current: v${APP_VERSION})...`,
+      message: `Checking new updates releases (current: v${APP_VERSION})...`,
     });
   });
 

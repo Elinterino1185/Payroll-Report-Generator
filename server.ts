@@ -138,6 +138,7 @@ interface StoredSecurityQuestion {
 
 interface StoredAdminCredential {
   username: string;
+  email?: string;
   salt: string;
   hash: string;
   updatedAt: string;
@@ -146,6 +147,7 @@ interface StoredAdminCredential {
 
 interface AdminSession {
   username: string;
+  email: string;
   expiresAt: number;
 }
 
@@ -186,6 +188,13 @@ function safeEqualStrings(a: string, b: string): boolean {
 
 function isEnvAdminConfigured(): boolean {
   return Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim().length > 0);
+}
+
+const ADMIN_EMAIL_RE = /^[^\s@<>(),;:"']+@[^\s@<>(),;:"']+\.[^\s@<>(),;:"']+$/;
+
+function isValidAdminEmail(email: string): boolean {
+  const clean = email.trim();
+  return clean.length >= 5 && clean.length <= 254 && ADMIN_EMAIL_RE.test(clean);
 }
 
 function normalizeSecurityAnswer(answer: string): string {
@@ -259,6 +268,9 @@ function readStoredAdmin(): StoredAdminCredential | null {
       : undefined;
     return {
       username: String(parsed.username),
+      ...(typeof parsed.email === 'string' && parsed.email.trim()
+        ? { email: parsed.email.trim() }
+        : {}),
       salt: String(parsed.salt),
       hash: String(parsed.hash),
       updatedAt: String(parsed.updatedAt || ''),
@@ -277,13 +289,13 @@ function writeStoredAdmin(cred: StoredAdminCredential): void {
   });
 }
 
-function issueSession(username: string): string {
+function issueSession(username: string, email = ''): string {
   const now = Date.now();
   for (const [tok, sess] of adminSessions.entries()) {
     if (sess.expiresAt <= now) adminSessions.delete(tok);
   }
   const token = crypto.randomBytes(32).toString('base64url');
-  adminSessions.set(token, { username, expiresAt: now + SESSION_TTL_MS });
+  adminSessions.set(token, { username, email: email.trim(), expiresAt: now + SESSION_TTL_MS });
   return token;
 }
 
@@ -369,6 +381,7 @@ app.get('/api/auth/status', (req: Request, res: Response) => {
     configuredViaEnv: envConfigured,
     hasSecurityQuestions: Boolean(stored?.securityQuestions && stored.securityQuestions.length >= 2),
     username: valid?.session.username || '',
+    email: valid ? valid.session.email || stored?.email || '' : '',
     authenticated: Boolean(valid),
   });
 });
@@ -382,15 +395,23 @@ app.post('/api/auth/setup', (req: Request, res: Response) => {
   }
   const body = (req.body || {}) as {
     username?: string;
+    email?: string;
     password?: string;
     securityQuestions?: unknown;
   };
   const username = String(body.username || '').trim();
+  const email = String(body.email || '').trim().toLowerCase();
   const password = String(body.password || '');
 
   if (username.length < 3 || username.length > 48 || !/^[a-zA-Z0-9._-]+$/.test(username)) {
     res.status(400).json({
       error: 'Username must be 3–48 characters using letters, numbers, dots, underscores, or hyphens.',
+    });
+    return;
+  }
+  if (!isValidAdminEmail(email)) {
+    res.status(400).json({
+      error: 'Please enter a valid email address (such as your DepEd, school, or Gmail address).',
     });
     return;
   }
@@ -408,15 +429,17 @@ app.post('/api/auth/setup', (req: Request, res: Response) => {
   const { salt, hash } = hashPasswordScrypt(password);
   writeStoredAdmin({
     username,
+    email,
     salt,
     hash,
     updatedAt: new Date().toISOString(),
     securityQuestions: sqCheck.items,
   });
-  const token = issueSession(username);
+  const token = issueSession(username, email);
   res.status(201).json({
     token,
     username,
+    email,
     configuredViaEnv: false,
     hasSecurityQuestions: true,
   });
@@ -457,12 +480,15 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
   }
 
   clearFailedLogins(clientKey);
-  const stored = isEnvAdminConfigured() ? null : readStoredAdmin();
-  const token = issueSession(check.canonicalUser);
+  const envConfigured = isEnvAdminConfigured();
+  const stored = envConfigured ? null : readStoredAdmin();
+  const email = envConfigured ? String(process.env.ADMIN_EMAIL || '').trim() : stored?.email || '';
+  const token = issueSession(check.canonicalUser, email);
   res.json({
     token,
     username: check.canonicalUser,
-    configuredViaEnv: isEnvAdminConfigured(),
+    email,
+    configuredViaEnv: envConfigured,
     hasSecurityQuestions: Boolean(stored?.securityQuestions && stored.securityQuestions.length >= 2),
   });
 });
@@ -701,12 +727,497 @@ app.post('/api/auth/forgot/reset', async (req: Request, res: Response) => {
 
   // Invalidate all existing sessions and start a fresh session
   adminSessions.clear();
-  const token = issueSession(stored.username);
+  const email = stored.email || '';
+  const token = issueSession(stored.username, email);
+  res.json({
+    token,
+    username: stored.username,
+    email,
+    configuredViaEnv: false,
+    hasSecurityQuestions: true,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Separate Mother Software Administrator Account (scrypt + custom security question)
+// ---------------------------------------------------------------------------
+const MOTHER_AUTH_FILE = path.join(ADMIN_AUTH_DIR, 'mother-admin.json');
+
+interface StoredMotherCredential {
+  username: string;
+  salt: string;
+  hash: string;
+  updatedAt: string;
+  securityQuestion?: StoredSecurityQuestion;
+}
+
+interface MotherSession {
+  username: string;
+  expiresAt: number;
+}
+
+const motherSessions = new Map<string, MotherSession>();
+const motherLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function isEnvMotherConfigured(): boolean {
+  return Boolean(
+    process.env.MOTHER_ADMIN_PASSWORD && process.env.MOTHER_ADMIN_PASSWORD.trim().length > 0
+  );
+}
+
+function validateAndHashSingleSecurityQuestion(
+  rawQuestion: unknown,
+  rawAnswer: unknown
+): { ok: true; item: StoredSecurityQuestion } | { ok: false; error: string } {
+  const question = String(rawQuestion || '').trim();
+  const normalizedAnswer = normalizeSecurityAnswer(String(rawAnswer || ''));
+  if (question.length < 5 || question.length > 160) {
+    return {
+      ok: false,
+      error: 'Please nominate a security question between 5 and 160 characters.',
+    };
+  }
+  if (normalizedAnswer.length < 2 || normalizedAnswer.length > 120) {
+    return {
+      ok: false,
+      error: 'Security question answer must be between 2 and 120 characters.',
+    };
+  }
+  const { salt, hash } = hashPasswordScrypt(normalizedAnswer);
+  return { ok: true, item: { question, salt, hash } };
+}
+
+function readStoredMotherAdmin(): StoredMotherCredential | null {
+  try {
+    if (!fs.existsSync(MOTHER_AUTH_FILE)) return null;
+    const raw = fs.readFileSync(MOTHER_AUTH_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<StoredMotherCredential>;
+    if (!parsed.username || !parsed.salt || !parsed.hash) return null;
+    const sq = parsed.securityQuestion;
+    const validSq =
+      sq &&
+      typeof sq.question === 'string' &&
+      typeof sq.salt === 'string' &&
+      typeof sq.hash === 'string'
+        ? { question: sq.question, salt: sq.salt, hash: sq.hash }
+        : undefined;
+    return {
+      username: String(parsed.username),
+      salt: String(parsed.salt),
+      hash: String(parsed.hash),
+      updatedAt: String(parsed.updatedAt || ''),
+      ...(validSq ? { securityQuestion: validSq } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredMotherAdmin(cred: StoredMotherCredential): void {
+  fs.mkdirSync(ADMIN_AUTH_DIR, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(MOTHER_AUTH_FILE, JSON.stringify(cred, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+}
+
+function issueMotherSession(username: string): string {
+  const now = Date.now();
+  for (const [tok, sess] of motherSessions.entries()) {
+    if (sess.expiresAt <= now) motherSessions.delete(tok);
+  }
+  const token = crypto.randomBytes(32).toString('base64url');
+  motherSessions.set(token, { username, expiresAt: now + SESSION_TTL_MS });
+  return token;
+}
+
+function getValidMotherSession(req: Request): { token: string; session: MotherSession } | null {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  const session = motherSessions.get(token);
+  if (!session) return null;
+  if (session.expiresAt <= Date.now()) {
+    motherSessions.delete(token);
+    return null;
+  }
+  return { token, session };
+}
+
+function requireMotherAuth(req: Request, res: Response, next: express.NextFunction): void {
+  if (!getValidMotherSession(req)) {
+    res.status(401).json({ error: 'Mother Administrator sign-in required.' });
+    return;
+  }
+  next();
+}
+
+function checkMotherThrottle(clientKey: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const entry = motherLoginAttempts.get(clientKey);
+  if (!entry || entry.resetAt <= now) return { allowed: true, retryAfterSec: 0 };
+  if (entry.count >= MAX_LOGIN_ATTEMPTS) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function recordMotherFailure(clientKey: string): void {
+  const now = Date.now();
+  const entry = motherLoginAttempts.get(clientKey);
+  if (!entry || entry.resetAt <= now) {
+    motherLoginAttempts.set(clientKey, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearMotherFailures(clientKey: string): void {
+  motherLoginAttempts.delete(clientKey);
+}
+
+function verifyMotherCredentials(
+  username: string,
+  password: string
+): { ok: boolean; canonicalUser: string } {
+  const trimmedUser = username.trim();
+  if (isEnvMotherConfigured()) {
+    const envUser = (process.env.MOTHER_ADMIN_USERNAME || 'owner').trim();
+    const envPass = process.env.MOTHER_ADMIN_PASSWORD || '';
+    const userOk = safeEqualStrings(trimmedUser.toLowerCase(), envUser.toLowerCase());
+    const passOk = safeEqualStrings(password, envPass);
+    return { ok: userOk && passOk, canonicalUser: envUser };
+  }
+  const stored = readStoredMotherAdmin();
+  if (!stored) return { ok: false, canonicalUser: '' };
+  const userOk = safeEqualStrings(trimmedUser.toLowerCase(), stored.username.toLowerCase());
+  const passOk = verifyPasswordScrypt(password, stored.salt, stored.hash);
+  return { ok: userOk && passOk, canonicalUser: stored.username };
+}
+
+app.get('/api/mother-auth/status', (req: Request, res: Response) => {
+  const envConfigured = isEnvMotherConfigured();
+  const stored = envConfigured ? null : readStoredMotherAdmin();
+  const needsSetup = !envConfigured && !stored;
+  const valid = getValidMotherSession(req);
+  res.json({
+    needsSetup,
+    configuredViaEnv: envConfigured,
+    hasSecurityQuestion: Boolean(stored?.securityQuestion),
+    username: valid?.session.username || '',
+    authenticated: Boolean(valid),
+  });
+});
+
+app.post('/api/mother-auth/setup', (req: Request, res: Response) => {
+  if (isEnvMotherConfigured() || readStoredMotherAdmin()) {
+    res.status(409).json({
+      error: 'Mother Administrator account is already configured. Please sign in instead.',
+    });
+    return;
+  }
+  const body = (req.body || {}) as {
+    username?: string;
+    password?: string;
+    securityQuestion?: string;
+    securityAnswer?: string;
+  };
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '');
+
+  if (username.length < 3 || username.length > 48 || !/^[a-zA-Z0-9._-]+$/.test(username)) {
+    res.status(400).json({
+      error:
+        'Username must be 3–48 characters using letters, numbers, dots, underscores, or hyphens.',
+    });
+    return;
+  }
+  if (password.length < 8 || password.length > 128) {
+    res.status(400).json({ error: 'Password must be between 8 and 128 characters.' });
+    return;
+  }
+  const sqCheck = validateAndHashSingleSecurityQuestion(
+    body.securityQuestion,
+    body.securityAnswer
+  );
+  if (sqCheck.ok === false) {
+    res.status(400).json({ error: sqCheck.error });
+    return;
+  }
+
+  const { salt, hash } = hashPasswordScrypt(password);
+  writeStoredMotherAdmin({
+    username,
+    salt,
+    hash,
+    updatedAt: new Date().toISOString(),
+    securityQuestion: sqCheck.item,
+  });
+  const token = issueMotherSession(username);
+  res.status(201).json({
+    token,
+    username,
+    configuredViaEnv: false,
+    hasSecurityQuestion: true,
+  });
+});
+
+app.post('/api/mother-auth/login', async (req: Request, res: Response) => {
+  const clientKey = getClientKey(req);
+  const throttle = checkMotherThrottle(clientKey);
+  if (!throttle.allowed) {
+    res.status(429).json({
+      error: `Too many failed sign-in attempts. Please wait ${throttle.retryAfterSec} seconds and try again.`,
+    });
+    return;
+  }
+  if (!isEnvMotherConfigured() && !readStoredMotherAdmin()) {
+    res.status(409).json({
+      error: 'No Mother Administrator account exists yet. Complete first-time setup first.',
+    });
+    return;
+  }
+  const body = (req.body || {}) as { username?: string; password?: string };
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '');
+  if (!username || !password) {
+    res.status(400).json({ error: 'Enter both username and password.' });
+    return;
+  }
+  const check = verifyMotherCredentials(username, password);
+  if (!check.ok) {
+    recordMotherFailure(clientKey);
+    await new Promise((r) => setTimeout(r, 350));
+    res.status(401).json({ error: 'Invalid Mother Administrator username or password.' });
+    return;
+  }
+  clearMotherFailures(clientKey);
+  const envConfigured = isEnvMotherConfigured();
+  const stored = envConfigured ? null : readStoredMotherAdmin();
+  const token = issueMotherSession(check.canonicalUser);
+  res.json({
+    token,
+    username: check.canonicalUser,
+    configuredViaEnv: envConfigured,
+    hasSecurityQuestion: Boolean(stored?.securityQuestion),
+  });
+});
+
+app.post('/api/mother-auth/logout', (req: Request, res: Response) => {
+  const token = extractBearerToken(req);
+  if (token) motherSessions.delete(token);
+  res.json({ ok: true });
+});
+
+app.post('/api/mother-auth/change-password', requireMotherAuth, (req: Request, res: Response) => {
+  if (isEnvMotherConfigured()) {
+    res.status(409).json({
+      error:
+        'Password is managed by the MOTHER_ADMIN_PASSWORD server secret. Update it in Settings > Secrets.',
+    });
+    return;
+  }
+  const stored = readStoredMotherAdmin();
+  if (!stored) {
+    res.status(404).json({ error: 'Mother Administrator account record not found.' });
+    return;
+  }
+  const body = (req.body || {}) as { currentPassword?: string; newPassword?: string };
+  const currentPassword = String(body.currentPassword || '');
+  const newPassword = String(body.newPassword || '');
+  if (!currentPassword || !newPassword) {
+    res.status(400).json({ error: 'Enter both your current password and a new password.' });
+    return;
+  }
+  if (!verifyPasswordScrypt(currentPassword, stored.salt, stored.hash)) {
+    res.status(401).json({ error: 'Current password is incorrect.' });
+    return;
+  }
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    res.status(400).json({ error: 'New password must be between 8 and 128 characters.' });
+    return;
+  }
+  if (newPassword === currentPassword) {
+    res.status(400).json({ error: 'New password must be different from your current password.' });
+    return;
+  }
+  const { salt, hash } = hashPasswordScrypt(newPassword);
+  writeStoredMotherAdmin({
+    ...stored,
+    salt,
+    hash,
+    updatedAt: new Date().toISOString(),
+  });
+  const current = getValidMotherSession(req);
+  for (const tok of motherSessions.keys()) {
+    if (tok !== current?.token) motherSessions.delete(tok);
+  }
+  res.json({ ok: true, message: 'Mother Administrator password updated successfully.' });
+});
+
+app.post(
+  '/api/mother-auth/security-question',
+  requireMotherAuth,
+  (req: Request, res: Response) => {
+    if (isEnvMotherConfigured()) {
+      res.status(409).json({
+        error:
+          'Credentials are managed by the MOTHER_ADMIN_PASSWORD server secret in Settings > Secrets.',
+      });
+      return;
+    }
+    const stored = readStoredMotherAdmin();
+    if (!stored) {
+      res.status(404).json({ error: 'Mother Administrator account record not found.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      currentPassword?: string;
+      securityQuestion?: string;
+      securityAnswer?: string;
+    };
+    const currentPassword = String(body.currentPassword || '');
+    if (!currentPassword) {
+      res.status(400).json({ error: 'Enter your current password to update the security question.' });
+      return;
+    }
+    if (!verifyPasswordScrypt(currentPassword, stored.salt, stored.hash)) {
+      res.status(401).json({ error: 'Current password is incorrect.' });
+      return;
+    }
+    const sqCheck = validateAndHashSingleSecurityQuestion(
+      body.securityQuestion,
+      body.securityAnswer
+    );
+    if (sqCheck.ok === false) {
+      res.status(400).json({ error: sqCheck.error });
+      return;
+    }
+    writeStoredMotherAdmin({
+      ...stored,
+      securityQuestion: sqCheck.item,
+      updatedAt: new Date().toISOString(),
+    });
+    res.json({
+      ok: true,
+      hasSecurityQuestion: true,
+      message: 'Nominated security question updated.',
+    });
+  }
+);
+
+app.post('/api/mother-auth/forgot/question', async (req: Request, res: Response) => {
+  const clientKey = getClientKey(req);
+  const throttle = checkMotherThrottle(clientKey);
+  if (!throttle.allowed) {
+    res.status(429).json({
+      error: `Too many recovery attempts. Please wait ${throttle.retryAfterSec} seconds and try again.`,
+    });
+    return;
+  }
+  if (isEnvMotherConfigured()) {
+    res.status(409).json({
+      error:
+        'Mother Administrator password is managed by the MOTHER_ADMIN_PASSWORD server secret in Settings > Secrets.',
+    });
+    return;
+  }
+  const stored = readStoredMotherAdmin();
+  if (!stored) {
+    res.status(409).json({
+      error: 'No Mother Administrator account exists yet. Complete first-time setup first.',
+    });
+    return;
+  }
+  const body = (req.body || {}) as { username?: string };
+  const username = String(body.username || '').trim();
+  if (!username) {
+    res.status(400).json({ error: 'Enter your Mother Administrator username.' });
+    return;
+  }
+  const userOk = safeEqualStrings(username.toLowerCase(), stored.username.toLowerCase());
+  if (!userOk || !stored.securityQuestion) {
+    recordMotherFailure(clientKey);
+    await new Promise((r) => setTimeout(r, 350));
+    res.status(404).json({
+      error: 'No matching Mother Administrator account with a security question was found.',
+    });
+    return;
+  }
+  res.json({
+    username: stored.username,
+    question: stored.securityQuestion.question,
+  });
+});
+
+app.post('/api/mother-auth/forgot/reset', async (req: Request, res: Response) => {
+  const clientKey = getClientKey(req);
+  const throttle = checkMotherThrottle(clientKey);
+  if (!throttle.allowed) {
+    res.status(429).json({
+      error: `Too many recovery attempts. Please wait ${throttle.retryAfterSec} seconds and try again.`,
+    });
+    return;
+  }
+  if (isEnvMotherConfigured()) {
+    res.status(409).json({
+      error:
+        'Mother Administrator password is managed by the MOTHER_ADMIN_PASSWORD server secret in Settings > Secrets.',
+    });
+    return;
+  }
+  const stored = readStoredMotherAdmin();
+  if (!stored || !stored.securityQuestion) {
+    res.status(409).json({
+      error: 'Security question password recovery is not configured for this account.',
+    });
+    return;
+  }
+  const body = (req.body || {}) as {
+    username?: string;
+    answer?: string;
+    newPassword?: string;
+  };
+  const username = String(body.username || '').trim();
+  const normalizedAns = normalizeSecurityAnswer(String(body.answer || ''));
+  const newPassword = String(body.newPassword || '');
+  if (!username || !normalizedAns) {
+    res.status(400).json({ error: 'Enter your username and answer your security question.' });
+    return;
+  }
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    res.status(400).json({ error: 'New password must be between 8 and 128 characters.' });
+    return;
+  }
+  const userOk = safeEqualStrings(username.toLowerCase(), stored.username.toLowerCase());
+  const ansOk = verifyPasswordScrypt(
+    normalizedAns,
+    stored.securityQuestion.salt,
+    stored.securityQuestion.hash
+  );
+  if (!userOk || !ansOk) {
+    recordMotherFailure(clientKey);
+    await new Promise((r) => setTimeout(r, 350));
+    res.status(401).json({ error: 'Security question answer did not match.' });
+    return;
+  }
+  clearMotherFailures(clientKey);
+  const { salt, hash } = hashPasswordScrypt(newPassword);
+  writeStoredMotherAdmin({
+    ...stored,
+    salt,
+    hash,
+    updatedAt: new Date().toISOString(),
+  });
+  motherSessions.clear();
+  const token = issueMotherSession(stored.username);
   res.json({
     token,
     username: stored.username,
     configuredViaEnv: false,
-    hasSecurityQuestions: true,
+    hasSecurityQuestion: true,
   });
 });
 
@@ -1438,7 +1949,10 @@ async function startServer() {
   if (!serveStatic) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR !== 'true',
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

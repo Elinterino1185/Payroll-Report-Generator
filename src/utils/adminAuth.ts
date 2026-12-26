@@ -21,12 +21,14 @@ export interface AuthStatusResponse {
   configuredViaEnv: boolean;
   hasSecurityQuestions: boolean;
   username: string;
+  email: string;
   authenticated: boolean;
 }
 
 export interface AuthSessionResponse {
   token: string;
   username: string;
+  email: string;
   configuredViaEnv: boolean;
   hasSecurityQuestions: boolean;
 }
@@ -86,19 +88,21 @@ export async function fetchAuthStatus(): Promise<AuthStatusResponse> {
     configuredViaEnv: Boolean(data.configuredViaEnv),
     hasSecurityQuestions: Boolean(data.hasSecurityQuestions),
     username: String(data.username || ''),
+    email: String(data.email || ''),
     authenticated: Boolean(data.authenticated),
   };
 }
 
 export async function setupAdminAccount(
   username: string,
+  email: string,
   password: string,
   securityQuestions: SecurityQuestionInput[]
 ): Promise<AuthSessionResponse> {
   const res = await fetch('/api/auth/setup', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password, securityQuestions }),
+    body: JSON.stringify({ username, email, password, securityQuestions }),
   });
   const data = await readJsonSafe<Partial<AuthSessionResponse> & { error?: string }>(res);
   if (!res.ok || !data.token) {
@@ -108,6 +112,7 @@ export async function setupAdminAccount(
   return {
     token: data.token,
     username: String(data.username || username),
+    email: String(data.email || email),
     configuredViaEnv: Boolean(data.configuredViaEnv),
     hasSecurityQuestions: Boolean(data.hasSecurityQuestions),
   };
@@ -130,6 +135,7 @@ export async function loginAdmin(
   return {
     token: data.token,
     username: String(data.username || username),
+    email: String(data.email || ''),
     configuredViaEnv: Boolean(data.configuredViaEnv),
     hasSecurityQuestions: Boolean(data.hasSecurityQuestions),
   };
@@ -232,6 +238,7 @@ export async function resetPasswordWithSecurityQuestions(
   return {
     token: data.token,
     username: String(data.username || username),
+    email: String(data.email || ''),
     configuredViaEnv: Boolean(data.configuredViaEnv),
     hasSecurityQuestions: Boolean(data.hasSecurityQuestions),
   };

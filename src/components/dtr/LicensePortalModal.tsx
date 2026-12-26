@@ -67,7 +67,13 @@ function extractReadableError(err: unknown, fallback: string): string {
   return raw || fallback;
 }
 
-function LicensePortalContent({ onClose }: { onClose: () => void }) {
+export function LicensePortalContent({
+  onClose,
+  embedded = false,
+}: {
+  onClose: () => void;
+  embedded?: boolean;
+}) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
@@ -339,34 +345,42 @@ function LicensePortalContent({ onClose }: { onClose: () => void }) {
   }, [keys, statusFilter, searchQuery]);
 
   return (
-    <div className="flex max-h-[88vh] flex-col overflow-hidden rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-xl">
+    <div
+      className={
+        embedded
+          ? 'flex flex-col space-y-5'
+          : 'flex max-h-[88vh] flex-col overflow-hidden rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-xl'
+      }
+    >
       {/* Header */}
-      <div className="flex items-center justify-between gap-4 border-b border-[var(--app-border)] px-6 py-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-800 dark:bg-[#1e352d] dark:text-[#7fd4b8]">
-            <KeyRound className="h-5 w-5" />
+      {!embedded && (
+        <div className="flex items-center justify-between gap-4 border-b border-[var(--app-border)] px-6 py-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-800 dark:bg-[#1e352d] dark:text-[#7fd4b8]">
+              <KeyRound className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-[var(--app-ink)]">
+                Owner Serial Key Generator &amp; Licensing
+              </h2>
+              <p className="text-xs text-[var(--app-ink-muted)]">
+                Each Serial Number is locked to its School Name &amp; School ID and works once unless reactivated here.
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h2 className="text-base font-bold text-[var(--app-ink)]">
-              Owner Serial Key Generator &amp; Licensing
-            </h2>
-            <p className="text-xs text-[var(--app-ink-muted)]">
-              Each Serial Number is locked to its School Name &amp; School ID and works once unless reactivated here.
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close serial key portal"
+            className="rounded-lg p-1.5 text-[var(--app-ink-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)]"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close serial key portal"
-          className="rounded-lg p-1.5 text-[var(--app-ink-muted)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)]"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
+      )}
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-5">
+      <div className={embedded ? 'space-y-5' : 'flex-1 overflow-y-auto p-6 space-y-5'}>
         {!authReady ? (
           <div className="flex items-center justify-center gap-2 py-12 text-xs text-[var(--app-ink-muted)]">
             <Loader2 className="h-4 w-4 animate-spin" />

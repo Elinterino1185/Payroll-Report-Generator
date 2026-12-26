@@ -93,6 +93,130 @@
   --app-scroll-thumb-hover: #425e52;
 }
 
+:root[data-theme="royal"] {
+  --app-canvas: #ebf0f7;
+  --app-canvas-glow: radial-gradient(ellipse 75% 42% at 55% 0%, rgba(29, 79, 145, 0.09), transparent 72%);
+  --app-surface: #f8fafd;
+  --app-surface-muted: #edf2f9;
+  --app-topbar: rgba(246, 249, 253, 0.9);
+  --app-sidebar: #132743;
+  --app-sidebar-border: #1e375c;
+  --app-sidebar-hover: #1b3456;
+  --app-sidebar-active: #264875;
+  --app-sidebar-ink: #cad8ec;
+  --app-sidebar-ink-active: #f4f7fc;
+  --app-sidebar-muted: #84a0c4;
+  --app-border: #cdd8e6;
+  --app-ink: #132238;
+  --app-ink-secondary: #394d66;
+  --app-ink-muted: #586c85;
+  --app-scroll-thumb: #b4c3d6;
+  --app-scroll-thumb-hover: #8ea3be;
+  --color-teal-50: #edf3fb;
+  --color-teal-100: #d5e4f6;
+  --color-teal-200: #acc9ec;
+  --color-teal-300: #7da8de;
+  --color-teal-400: #4c82c7;
+  --color-teal-500: #2f66ad;
+  --color-teal-600: #245799;
+  --color-teal-700: #1d4f91;
+  --color-teal-800: #173f73;
+  --color-teal-900: #12315a;
+}
+
+:root[data-theme="parchment"] {
+  --app-canvas: #f4efe6;
+  --app-canvas-glow: radial-gradient(ellipse 75% 42% at 55% 0%, rgba(154, 91, 37, 0.08), transparent 72%);
+  --app-surface: #fbf8f3;
+  --app-surface-muted: #efe8db;
+  --app-topbar: rgba(250, 246, 239, 0.9);
+  --app-sidebar: #33261d;
+  --app-sidebar-border: #47362a;
+  --app-sidebar-hover: #423126;
+  --app-sidebar-active: #574031;
+  --app-sidebar-ink: #e2d4c5;
+  --app-sidebar-ink-active: #fcf7f0;
+  --app-sidebar-muted: #b09a84;
+  --app-border: #dfd3c0;
+  --app-ink: #2b2119;
+  --app-ink-secondary: #594737;
+  --app-ink-muted: #766250;
+  --app-scroll-thumb: #cabba4;
+  --app-scroll-thumb-hover: #ae9a7f;
+  --color-teal-50: #fbf3ea;
+  --color-teal-100: #f3e0cb;
+  --color-teal-200: #e5c199;
+  --color-teal-300: #d39d66;
+  --color-teal-400: #bd7c3e;
+  --color-teal-500: #ab682b;
+  --color-teal-600: #9a5b25;
+  --color-teal-700: #874e1e;
+  --color-teal-800: #6f3f17;
+  --color-teal-900: #593212;
+}
+
+:root[data-theme="midnight"] {
+  --app-canvas: #111421;
+  --app-canvas-glow: radial-gradient(ellipse 75% 42% at 55% 0%, rgba(99, 123, 224, 0.1), transparent 72%);
+  --app-surface: #191d2e;
+  --app-surface-muted: #21263b;
+  --app-topbar: rgba(21, 25, 40, 0.9);
+  --app-sidebar: #0b0d17;
+  --app-sidebar-border: #1a1f33;
+  --app-sidebar-hover: #171c2e;
+  --app-sidebar-active: #252e4a;
+  --app-sidebar-ink: #bcc4e0;
+  --app-sidebar-ink-active: #f1f3fa;
+  --app-sidebar-muted: #7b85a8;
+  --app-border: #2c334d;
+  --app-ink: #e8ebf5;
+  --app-ink-secondary: #bcc4dc;
+  --app-ink-muted: #8a94b3;
+  --app-scroll-thumb: #353e5e;
+  --app-scroll-thumb-hover: #49557d;
+  --color-teal-50: #1b2238;
+  --color-teal-100: #253052;
+  --color-teal-200: #36477a;
+  --color-teal-300: #7c93e6;
+  --color-teal-400: #6c84de;
+  --color-teal-500: #5972d1;
+  --color-teal-600: #4c64bf;
+  --color-teal-700: #3f55a8;
+  --color-teal-800: #314385;
+  --color-teal-900: #243163;
+}
+
+:root[data-theme="graphite"] {
+  --app-canvas: #eef0f2;
+  --app-canvas-glow: radial-gradient(ellipse 75% 42% at 55% 0%, rgba(55, 75, 94, 0.06), transparent 72%);
+  --app-surface: #ffffff;
+  --app-surface-muted: #f4f5f7;
+  --app-topbar: rgba(255, 255, 255, 0.9);
+  --app-sidebar: #20242a;
+  --app-sidebar-border: #2f353d;
+  --app-sidebar-hover: #2c3138;
+  --app-sidebar-active: #39404a;
+  --app-sidebar-ink: #d0d5dc;
+  --app-sidebar-ink-active: #f8f9fb;
+  --app-sidebar-muted: #8c95a1;
+  --app-border: #d7dce1;
+  --app-ink: #1e2329;
+  --app-ink-secondary: #4a525c;
+  --app-ink-muted: #68727d;
+  --app-scroll-thumb: #bcc3ca;
+  --app-scroll-thumb-hover: #98a1ab;
+  --color-teal-50: #f0f3f6;
+  --color-teal-100: #dde4eb;
+  --color-teal-200: #bbc8d6;
+  --color-teal-300: #8fa4b8;
+  --color-teal-400: #647d94;
+  --color-teal-500: #4a6278;
+  --color-teal-600: #3d5266;
+  --color-teal-700: #334557;
+  --color-teal-800: #283645;
+  --color-teal-900: #1e2934;
+}
+
 @layer base {
   html,
   body {

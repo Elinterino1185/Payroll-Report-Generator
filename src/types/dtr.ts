@@ -58,6 +58,7 @@ export interface SchoolEmployee {
   flexEnd?: string;            // Latest flex arrival, e.g. "09:00"
   flexOutStart?: string;       // Earliest flex departure, e.g. "16:00"
   flexOutEnd?: string;         // Latest flex departure, e.g. "18:00"
+  photoDataUrl?: string;       // Optional compact JPEG/PNG/WebP employee portrait
   schedule: WeeklySchedule;
 }
 

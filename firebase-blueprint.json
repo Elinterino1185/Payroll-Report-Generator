@@ -81,7 +81,7 @@
     },
     "AdminRecord": {
       "title": "AdminRecord",
-      "description": "Authorized license portal administrator entry keyed by Firebase Auth UID.",
+      "description": "Authorized mother software administrator entry keyed by Firebase Auth UID.",
       "type": "object",
       "properties": {
         "role": {
@@ -94,6 +94,211 @@
         }
       },
       "required": ["role", "createdAt"]
+    },
+    "SupportQuery": {
+      "title": "SupportQuery",
+      "description": "Developer inquiry submitted from a secondary installation via Contact Developer (contains sender PII; readable only by mother admin).",
+      "type": "object",
+      "properties": {
+        "queryId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trackingKey": {
+          "type": "string",
+          "description": "High-entropy capability token linking the query to its PII-free reply record.",
+          "minLength": 32,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3000
+        },
+        "senderName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "senderEmail": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "schoolName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "appVersion": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "replied", "closed"]
+        },
+        "ownerReply": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "repliedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "repliedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "queryId",
+        "trackingKey",
+        "category",
+        "subject",
+        "message",
+        "senderName",
+        "senderEmail",
+        "schoolName",
+        "appVersion",
+        "status",
+        "ownerReply",
+        "repliedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QueryReply": {
+      "title": "QueryReply",
+      "description": "PII-free developer response record readable only via exact unguessable trackingKey (no list access).",
+      "type": "object",
+      "properties": {
+        "trackingKey": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "replied", "closed"]
+        },
+        "ownerReply": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "repliedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "repliedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "trackingKey",
+        "category",
+        "subject",
+        "status",
+        "ownerReply",
+        "repliedBy",
+        "updatedAt"
+      ]
+    },
+    "ReleaseNote": {
+      "title": "ReleaseNote",
+      "description": "Official software release announcement published by the mother administrator and displayed to online users after login.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "highlights": {
+          "type": "array",
+          "description": "Up to 12 concise bullet points describing what changed."
+        },
+        "updateUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "publishedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "title",
+        "summary",
+        "highlights",
+        "updateUrl",
+        "active",
+        "publishedBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -104,6 +309,18 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Delegated administrator UID registry."
+    },
+    "/support_queries/{queryId}": {
+      "schema": { "$ref": "#/entities/SupportQuery" },
+      "description": "Developer support inquiries submitted from secondary installations; readable, listable, editable, and deletable strictly by the verified mother administrator."
+    },
+    "/query_replies/{trackingKey}": {
+      "schema": { "$ref": "#/entities/QueryReply" },
+      "description": "PII-free reply records written by the mother administrator and retrieved individually by the original sender using their random trackingKey."
+    },
+    "/release_notes/{releaseId}": {
+      "schema": { "$ref": "#/entities/ReleaseNote" },
+      "description": "Official release notes and update announcements published by the mother administrator; only active announcements are readable by secondary installations."
     }
   }
 }

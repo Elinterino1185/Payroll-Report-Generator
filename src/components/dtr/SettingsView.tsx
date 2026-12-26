@@ -14,11 +14,14 @@ import {
   Laptop,
   Loader2,
   Lock,
+  Moon,
+  Palette,
   Plus,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   Trash2,
   Upload,
   Wifi,
@@ -35,11 +38,13 @@ import {
 import { isSafeRasterLogoDataUrl, processSchoolLogoFile } from '../../utils/logoImage';
 import { APP_VERSION, ConnectionMode } from '../../hooks/useStandaloneApp';
 import { formatDbSize, SqliteDbStats } from '../../utils/sqliteClient';
+import { APP_THEMES, AppThemeId } from '../../utils/themes';
 
-type SettingsTab = 'profile' | 'rules' | 'signatories' | 'security' | 'advanced';
+type SettingsTab = 'profile' | 'appearance' | 'rules' | 'signatories' | 'security' | 'advanced';
 
 const SETTINGS_TABS: { id: SettingsTab; label: string; icon: typeof Building2 }[] = [
   { id: 'profile', label: 'School Profile', icon: Building2 },
+  { id: 'appearance', label: 'Appearance & Theme', icon: Palette },
   { id: 'rules', label: 'Rules & Holidays', icon: CalendarDays },
   { id: 'signatories', label: 'Signatories', icon: FileSignature },
   { id: 'security', label: 'Security', icon: ShieldCheck },
@@ -66,6 +71,8 @@ interface SettingsViewProps {
   onRestoreSqliteDb?: (file: File) => Promise<SqliteDbStats>;
   onChangeConnectionMode?: (mode: ConnectionMode) => void;
   onInstallApp?: () => Promise<boolean>;
+  theme?: AppThemeId;
+  onChangeTheme?: (theme: AppThemeId) => void;
   onUpdateSettings: (updater: (prev: SchoolSettings) => SchoolSettings) => void;
   onSecurityQuestionsSaved?: () => void;
 }
@@ -90,6 +97,8 @@ export function SettingsView({
   onRestoreSqliteDb,
   onChangeConnectionMode,
   onInstallApp,
+  theme = 'day',
+  onChangeTheme,
   onUpdateSettings,
   onSecurityQuestionsSaved,
 }: SettingsViewProps) {
@@ -519,6 +528,108 @@ export function SettingsView({
           );
         })}
       </div>
+
+      {activeTab === 'appearance' && (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-700 dark:bg-[#1e352d] dark:text-[#7fd4b8]">
+                <Palette className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-[var(--app-ink)]">
+                  Color Theme &amp; Workspace Appearance
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--app-ink-secondary)]">
+                  Pick the theme that feels most comfortable for long payroll sessions. Your choice applies immediately and saves automatically on this computer.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {APP_THEMES.map((opt) => {
+                const selected = theme === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => onChangeTheme?.(opt.id)}
+                    className={`group flex flex-col overflow-hidden rounded-xl border-2 text-left transition-all ${
+                      selected
+                        ? 'border-teal-700 shadow-md dark:border-teal-400'
+                        : 'border-[var(--app-border)] hover:border-teal-600/50'
+                    }`}
+                  >
+                    {/* Live Mini Workspace Preview */}
+                    <div
+                      className="flex h-24 w-full border-b border-black/10 p-2.5 gap-2"
+                      style={{ backgroundColor: opt.swatches.canvas }}
+                    >
+                      <div
+                        className="flex w-10 shrink-0 flex-col justify-between rounded-md p-1.5"
+                        style={{ backgroundColor: opt.swatches.sidebar }}
+                      >
+                        <div className="h-1.5 w-full rounded-full bg-white/40" />
+                        <div className="space-y-1">
+                          <div className="h-1 w-full rounded-full bg-white/25" />
+                          <div className="h-1 w-4/5 rounded-full bg-white/20" />
+                          <div
+                            className="h-1.5 w-full rounded-full"
+                            style={{ backgroundColor: opt.swatches.accent }}
+                          />
+                        </div>
+                      </div>
+                      <div
+                        className="flex flex-1 flex-col justify-between rounded-md border border-black/10 p-2"
+                        style={{ backgroundColor: opt.swatches.surface }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="h-2 w-16 rounded-full opacity-25" style={{ backgroundColor: opt.swatches.sidebar }} />
+                          <div
+                            className="h-3.5 w-9 rounded"
+                            style={{ backgroundColor: opt.swatches.accent }}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="h-1.5 w-full rounded-full opacity-15" style={{ backgroundColor: opt.swatches.sidebar }} />
+                          <div className="h-1.5 w-3/4 rounded-full opacity-15" style={{ backgroundColor: opt.swatches.sidebar }} />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start justify-between gap-2 bg-[var(--app-surface)] p-3.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--app-ink)]">
+                          <span>{opt.name}</span>
+                          <span className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--app-ink-muted)]">
+                            {opt.mode === 'dark' ? (
+                              <Moon className="h-3 w-3" />
+                            ) : (
+                              <Sun className="h-3 w-3" />
+                            )}
+                            {opt.mode === 'dark' ? 'Dark' : 'Light'}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] leading-snug text-[var(--app-ink-muted)]">
+                          {opt.description}
+                        </p>
+                      </div>
+                      {selected && (
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 dark:text-teal-300" />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="mt-4 text-[11px] text-[var(--app-ink-muted)]">
+              Tip: Official PDF and Excel reports always export in clean crisp black-and-white / DepEd print formatting regardless of your selected workspace theme.
+            </p>
+          </div>
+        </div>
+      )}
 
       {activeTab === 'advanced' && (
         <div className="space-y-6">

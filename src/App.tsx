@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   Download,
   FileCheck2,
   FileSpreadsheet,
@@ -12,9 +13,11 @@ import {
   Loader2,
   LogOut,
   Menu,
+  MessageSquare,
   Moon,
   Save,
   Settings,
+  ShieldCheck,
   Sun,
   Table2,
   Users,
@@ -22,6 +25,8 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from './lib/firebase';
 import {
   DailyAttendanceEntry,
   DtrAppSection,
@@ -45,6 +50,7 @@ import {
   normalizeTimeString,
 } from './utils/dtrEngine';
 import {
+  exportAllReportsExcel,
   exportBothTransmittalsExcel,
   exportDataSetTemplateExcel,
   exportDepEdWorkbook,
@@ -53,6 +59,7 @@ import {
   exportSingleTransmittalExcel,
   importDataSetFromExcel,
 } from './utils/dtrExcelIO';
+import { exportAllReportsPdf } from './utils/allReportsPdf';
 import { DashboardView } from './components/dtr/DashboardView';
 import { ImportDtrView } from './components/dtr/ImportDtrView';
 import { EmployeeWorksheetView } from './components/dtr/EmployeeWorksheetView';
@@ -63,7 +70,10 @@ import { HistoryView } from './components/dtr/HistoryView';
 import { SettingsView } from './components/dtr/SettingsView';
 import { UserManualView } from './components/dtr/UserManualView';
 import { AdminLoginView } from './components/dtr/AdminLoginView';
-import { LicensePortalModal } from './components/dtr/LicensePortalModal';
+import { MotherConsoleModal } from './components/dtr/MotherConsoleModal';
+import { ReleaseNotesModal } from './components/dtr/ReleaseNotesModal';
+import { EmailDtrModal } from './components/dtr/EmailDtrModal';
+import { ContactDeveloperWidget } from './components/dtr/ContactDeveloperWidget';
 import {
   UploadModalSummary,
   UploadProgressModal,
@@ -74,6 +84,17 @@ import {
   setOnUnauthorizedHandler,
 } from './utils/adminAuth';
 import { isSafeRasterLogoDataUrl } from './utils/logoImage';
+import { OWNER_ADMIN_EMAIL } from './utils/serialLicense';
+import { logoutMotherAccount } from './utils/motherAuth';
+import {
+  listActiveReleaseNotes,
+  loadLocalSentQueries,
+  loadSeenReleaseIds,
+  markReleaseSeen,
+  refreshLocalSentQueryReplies,
+  ReleaseNoteRecord,
+} from './utils/motherAdmin';
+import { AppThemeId, isDarkTheme, normalizeThemeId } from './utils/themes';
 import { useStandaloneApp } from './hooks/useStandaloneApp';
 import {
   buildHistoryStats,
@@ -177,12 +198,32 @@ const REPORT_TAB_TO_SECTION: Record<
 export default function App() {
   const [section, setSection] = useState<DtrAppSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
   const [month, setMonth] = useState(12);
   const [year, setYear] = useState(2026);
   const [toast, setToast] = useState<string | null>(null);
-  const [theme, setTheme] = useState<'day' | 'dusk'>(() => {
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [exportMenuOpen]);
+  const [theme, setTheme] = useState<AppThemeId>(() => {
     try {
-      return localStorage.getItem(STORAGE_THEME) === 'dusk' ? 'dusk' : 'day';
+      return normalizeThemeId(localStorage.getItem(STORAGE_THEME));
     } catch {
       return 'day';
     }
@@ -193,14 +234,25 @@ export default function App() {
   const [authNeedsSetup, setAuthNeedsSetup] = useState(false);
   const [authAuthenticated, setAuthAuthenticated] = useState(false);
   const [adminUsername, setAdminUsername] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
   const [adminConfiguredViaEnv, setAdminConfiguredViaEnv] = useState(false);
   const [hasSecurityQuestions, setHasSecurityQuestions] = useState(false);
-  const [licensePortalOpen, setLicensePortalOpen] = useState(() => {
+  const [contactDevOpen, setContactDevOpen] = useState(false);
+  const [unreadRepliesCount, setUnreadRepliesCount] = useState(() =>
+    loadLocalSentQueries().filter((q) => Boolean(q.ownerReply) && !q.replySeen).length
+  );
+  const [isMotherOwner, setIsMotherOwner] = useState(false);
+  const [activeReleaseNote, setActiveReleaseNote] = useState<ReleaseNoteRecord | null>(null);
+  const releaseCheckedRef = useRef(false);
+  const repliesCheckedRef = useRef(false);
+  const [worksheetEmailEmployeeId, setWorksheetEmailEmployeeId] = useState<string | null>(null);
+  const [motherConsoleOpen, setMotherConsoleOpen] = useState(() => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
     return (
       params.get('owner') === 'keys' ||
       params.get('portal') === 'licenses' ||
+      params.get('portal') === 'mother' ||
       window.location.hash === '#owner-keys'
     );
   });
@@ -209,11 +261,24 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setLicensePortalOpen((prev) => !prev);
+        setMotherConsoleOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setIsMotherOwner(
+        Boolean(
+          user &&
+            user.emailVerified &&
+            (user.email || '').toLowerCase() === OWNER_ADMIN_EMAIL
+        )
+      );
+    });
+    return () => unsub();
   }, []);
 
   // Standalone desktop / PWA & Offline/Online connectivity mode
@@ -249,14 +314,46 @@ export default function App() {
   const [dsModalSummary, setDsModalSummary] = useState<UploadModalSummary | null>(null);
 
   useEffect(() => {
-    const isDark = theme === 'dusk';
-    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.classList.toggle('dark', isDarkTheme(theme));
     try {
       localStorage.setItem(STORAGE_THEME, theme);
     } catch {
       // Ignore
     }
   }, [theme]);
+
+  // Check for unseen release notes pop-up and developer replies once after login while online
+  useEffect(() => {
+    if (!authAuthenticated) {
+      releaseCheckedRef.current = false;
+      repliesCheckedRef.current = false;
+      return;
+    }
+    if (!effectiveOnline || !browserOnline) return;
+
+    if (!releaseCheckedRef.current) {
+      releaseCheckedRef.current = true;
+      void listActiveReleaseNotes(5)
+        .then((notes) => {
+          const seen = new Set(loadSeenReleaseIds());
+          const unseen = notes.find((n) => !seen.has(n.id));
+          if (unseen) setActiveReleaseNote(unseen);
+        })
+        .catch(() => {});
+    }
+
+    if (!repliesCheckedRef.current) {
+      repliesCheckedRef.current = true;
+      void refreshLocalSentQueryReplies()
+        .then(({ items }) => {
+          setUnreadRepliesCount(
+            items.filter((q) => Boolean(q.ownerReply) && !q.replySeen).length
+          );
+        })
+        .catch(() => {});
+    }
+  }, [authAuthenticated, effectiveOnline, browserOnline]);
 
   useEffect(() => {
     let active = true;
@@ -266,6 +363,7 @@ export default function App() {
       setDbStats(null);
       setAuthAuthenticated(false);
       setAdminUsername('');
+      setAdminEmail('');
     });
     fetchAuthStatus()
       .then((status) => {
@@ -275,6 +373,7 @@ export default function App() {
         setHasSecurityQuestions(status.hasSecurityQuestions);
         setAuthAuthenticated(status.authenticated);
         setAdminUsername(status.username || '');
+        setAdminEmail(status.email || '');
       })
       .catch(() => {
         if (!active) return;
@@ -914,8 +1013,13 @@ export default function App() {
     sqliteHydratedRef.current = false;
     setDbStats(null);
     await logoutAdmin();
+    await logoutMotherAccount();
     setAuthAuthenticated(false);
     setAdminUsername('');
+    setAdminEmail('');
+    setContactDevOpen(false);
+    setActiveReleaseNote(null);
+    setWorksheetEmailEmployeeId(null);
     setSection('dashboard');
     setMobileMenuOpen(false);
   };
@@ -1319,6 +1423,15 @@ export default function App() {
     showToast('Removed employee from DataSet');
   };
 
+  const handleUpdateEmployeePhoto = (employeeId: string, photoDataUrl: string) => {
+    setEmployees((prev) =>
+      prev.map((e) =>
+        e.id === employeeId ? { ...e, photoDataUrl: photoDataUrl || undefined } : e
+      )
+    );
+    showToast(photoDataUrl ? 'Updated employee photo' : 'Removed employee photo');
+  };
+
   const handleExportWorkbook = () => {
     exportDepEdWorkbook(summaries, activeMonthSheets, settings, month, year);
     handleSaveNewSnapshot(
@@ -1337,6 +1450,26 @@ export default function App() {
       { autoSaved: true, silent: true }
     );
     showToast(`Exported Form7_MPWRS_${MONTH_NAMES[month - 1]}_${year}.xlsx`);
+  };
+
+  const handleExportAllReportsExcel = (hideNoneForMpwrs = false) => {
+    exportAllReportsExcel(summaries, settings, month, year, hideNoneForMpwrs);
+    handleSaveNewSnapshot(
+      `${MONTH_NAMES[month - 1]} ${year} — All Official Reports (Excel)`,
+      'Auto-saved on All Reports Excel export',
+      { autoSaved: true, silent: true }
+    );
+    showToast(`Exported All_Reports_${MONTH_NAMES[month - 1]}_${year}.xlsx (6 formatted sheets)`);
+  };
+
+  const handleExportAllReportsPdf = (hideNoneForMpwrs = false) => {
+    const pages = exportAllReportsPdf(summaries, settings, month, year, hideNoneForMpwrs);
+    handleSaveNewSnapshot(
+      `${MONTH_NAMES[month - 1]} ${year} — All Official Reports (PDF)`,
+      'Auto-saved on All Reports PDF export',
+      { autoSaved: true, silent: true }
+    );
+    showToast(`Exported All_Reports_${MONTH_NAMES[month - 1]}_${year}.pdf (${pages} formatted page${pages === 1 ? '' : 's'})`);
   };
 
   const currentNav = NAV_ITEMS.find((n) => n.id === section) || NAV_ITEMS[0];
@@ -1367,19 +1500,23 @@ export default function App() {
           onChangeTheme={setTheme}
           onAuthenticated={({
             username,
+            email,
             configuredViaEnv,
             hasSecurityQuestions: hasSQ,
           }) => {
             setAdminUsername(username);
+            setAdminEmail(email || '');
             setAdminConfiguredViaEnv(configuredViaEnv);
             setHasSecurityQuestions(hasSQ);
             setAuthNeedsSetup(false);
             setAuthAuthenticated(true);
           }}
         />
-        <LicensePortalModal
-          open={licensePortalOpen}
-          onClose={() => setLicensePortalOpen(false)}
+        <MotherConsoleModal
+          open={motherConsoleOpen}
+          appVersion={appVersion}
+          onClose={() => setMotherConsoleOpen(false)}
+          onToast={showToast}
         />
       </>
     );
@@ -1582,9 +1719,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setTheme('day')}
-                aria-pressed={theme === 'day'}
+                aria-pressed={!isDarkTheme(theme)}
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                  theme === 'day'
+                  !isDarkTheme(theme)
                     ? 'bg-[var(--app-sidebar-active)] text-[#f2f7f4]'
                     : 'text-[var(--app-sidebar-muted)] hover:text-[#d7e6df]'
                 }`}
@@ -1595,9 +1732,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setTheme('dusk')}
-                aria-pressed={theme === 'dusk'}
+                aria-pressed={isDarkTheme(theme)}
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                  theme === 'dusk'
+                  isDarkTheme(theme)
                     ? 'bg-[var(--app-sidebar-active)] text-[#f2f7f4]'
                     : 'text-[var(--app-sidebar-muted)] hover:text-[#d7e6df]'
                 }`}
@@ -1623,8 +1760,17 @@ export default function App() {
 
           <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
             <div className="min-w-0">
-              <div className="text-[10px] tracking-wider text-[var(--app-sidebar-muted)] uppercase">
-                Administrator
+              <div className="flex items-center gap-1.5 text-[10px] tracking-wider text-[var(--app-sidebar-muted)] uppercase">
+                <span>Administrator</span>
+                <span
+                  className={`rounded px-1 py-0.25 text-[9px] font-semibold tracking-normal uppercase ${
+                    isMotherOwner
+                      ? 'bg-[#2e6b59] text-[#eef7f3]'
+                      : 'bg-white/10 text-[#b5cdc2]'
+                  }`}
+                >
+                  {isMotherOwner ? 'Mother' : 'Secondary'}
+                </span>
               </div>
               <div className="truncate font-mono text-[11px] font-semibold text-[#e8f2ed]">
                 {adminUsername || 'admin'}
@@ -1637,6 +1783,37 @@ export default function App() {
             >
               <LogOut className="h-3 w-3" />
               Sign out
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setContactDevOpen(true);
+                setMobileMenuOpen(false);
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-medium text-[#dceae3] transition-colors hover:bg-[var(--app-sidebar-hover)] hover:text-[#f2f7f4]"
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-[#7fd4b8]" />
+              Contact Developer
+              {unreadRepliesCount > 0 && (
+                <span className="ml-0.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                  {unreadRepliesCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMotherConsoleOpen(true);
+                setMobileMenuOpen(false);
+              }}
+              title="Open Mother Software Owner Console (Ctrl+Shift+K)"
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[10.5px] font-medium text-[var(--app-sidebar-muted)] transition-colors hover:bg-white/5 hover:text-[#dceae3]"
+            >
+              <ShieldCheck className="h-3 w-3" />
+              Owner Console
             </button>
           </div>
 
@@ -1751,15 +1928,99 @@ export default function App() {
               <span className="hidden sm:inline">Import DTRs</span>
               <span className="sm:hidden">Import</span>
             </button>
-            <button
-              type="button"
-              onClick={handleExportWorkbook}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-[#f3faf7] transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap shrink-0"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Export Excel</span>
-              <span className="sm:hidden">Export</span>
-            </button>
+            <div ref={exportMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setExportMenuOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-[#f3faf7] transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Generate All Reports</span>
+                <span className="sm:hidden">Reports</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+              </button>
+              {exportMenuOpen && (
+                <div className="absolute right-0 z-50 mt-1.5 w-72 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-xl">
+                  <div className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/70 px-3.5 py-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--app-ink)]">
+                      One-Time Report Generation
+                    </div>
+                    <div className="text-[11px] text-[var(--app-ink-muted)]">
+                      {MONTH_NAMES[month - 1]} {year} · Preserves official formatting
+                    </div>
+                  </div>
+                  <div className="p-1.5 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        handleExportAllReportsPdf(false);
+                      }}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--app-surface-muted)]"
+                    >
+                      <FileText className="mt-0.5 h-4 w-4 shrink-0 text-rose-700 dark:text-[#e58c94]" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[var(--app-ink)]">
+                          All Reports — PDF (.pdf)
+                        </div>
+                        <div className="text-[11px] text-[var(--app-ink-muted)]">
+                          JHS/SHS Form 7, MPWRS &amp; Transmittals (exact folio sizes)
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        handleExportAllReportsExcel(false);
+                      }}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--app-surface-muted)]"
+                    >
+                      <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[var(--app-ink)]">
+                          All Reports — Excel (.xlsx)
+                        </div>
+                        <div className="text-[11px] text-[var(--app-ink-muted)]">
+                          6 formatted sheets (Form 7, MPWRS &amp; Transmittals)
+                        </div>
+                      </div>
+                    </button>
+                    <div className="my-1 border-t border-[var(--app-border)]/70" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        handleExportForm7AndMpwrs(false);
+                      }}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--app-surface-muted)]"
+                    >
+                      <FileCheck2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--app-ink-muted)]" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-[var(--app-ink-secondary)]">
+                          Form 7 &amp; MPWRS Only (.xlsx)
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        handleExportWorkbook();
+                      }}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--app-surface-muted)]"
+                    >
+                      <Download className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--app-ink-muted)]" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-[var(--app-ink-secondary)]">
+                          Full Workbook + Worksheets (.xlsx)
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -1774,6 +2035,7 @@ export default function App() {
                 dataSetStartRow={dataSetStartRow}
                 dataSetEndRow={dataSetEndRow}
                 effectiveOnline={effectiveOnline}
+                defaultSenderEmail={adminEmail}
                 onSwitchOnline={() => setConnectionMode('online')}
                 onChangeMonthYear={(m, y) => {
                   setMonth(m);
@@ -1791,6 +2053,8 @@ export default function App() {
                   setSection(REPORT_TAB_TO_SECTION[tab]);
                 }}
                 onExportForm7AndMpwrs={() => handleExportForm7AndMpwrs(false)}
+                onExportAllReportsPdf={() => handleExportAllReportsPdf(false)}
+                onExportAllReportsExcel={() => handleExportAllReportsExcel(false)}
                 onExportWorkbook={handleExportWorkbook}
                 onTriggerDataSetUpload={() => dataSetInputRef.current?.click()}
                 onImportDataSetFile={handleImportDataSetFile}
@@ -1848,6 +2112,8 @@ export default function App() {
                 onClearWorksheet={handleClearWorksheet}
                 undoCount={(undoStacks[`${monthKey}::${activeWorksheetEmployeeId}`] || []).length}
                 onUndo={handleUndoWorksheetEdit}
+                onEmailEmployee={(empId) => setWorksheetEmailEmployeeId(empId)}
+                onUpdateEmployeePhoto={handleUpdateEmployeePhoto}
                 onNavigate={(sec) => {
                   if (sec !== 'import-dtr') setPdfTargetEmployeeId(null);
                   setSection(sec);
@@ -1990,6 +2256,8 @@ export default function App() {
                 onInstallApp={installStandaloneApp}
                 onUpdateSettings={setSettings}
                 onSecurityQuestionsSaved={() => setHasSecurityQuestions(true)}
+                theme={theme}
+                onChangeTheme={setTheme}
               />
             )}
 
@@ -2019,16 +2287,64 @@ export default function App() {
         }}
       />
 
-      <LicensePortalModal
-        open={licensePortalOpen}
-        onClose={() => setLicensePortalOpen(false)}
+      <EmailDtrModal
+        open={worksheetEmailEmployeeId !== null}
+        targets={
+          worksheetEmailEmployeeId
+            ? summaries.filter((s) => s.employee.id === worksheetEmailEmployeeId)
+            : []
+        }
+        settings={settings}
+        month={month}
+        year={year}
+        effectiveOnline={effectiveOnline}
+        defaultSenderEmail={adminEmail}
+        onSwitchOnline={() => setConnectionMode('online')}
+        onClose={() => setWorksheetEmailEmployeeId(null)}
+        onSentSummary={(sentCount, failedCount) => {
+          if (failedCount === 0 && sentCount > 0) {
+            showToast('Sent individual DTR email via Gmail');
+          } else if (sentCount > 0) {
+            showToast(`Sent ${sentCount} email (${failedCount} failed)`);
+          }
+        }}
+      />
+
+      <ContactDeveloperWidget
+        open={contactDevOpen}
+        settings={settings}
+        defaultEmail={adminEmail}
+        appVersion={appVersion}
+        effectiveOnline={effectiveOnline}
+        onClose={() => setContactDevOpen(false)}
+        onToast={showToast}
+        onUnreadRepliesChange={setUnreadRepliesCount}
+      />
+
+      <MotherConsoleModal
+        open={motherConsoleOpen}
+        appVersion={appVersion}
+        onClose={() => setMotherConsoleOpen(false)}
+        onToast={showToast}
+      />
+
+      <ReleaseNotesModal
+        release={activeReleaseNote}
+        onDismiss={(markSeen) => {
+          if (markSeen && activeReleaseNote) {
+            markReleaseSeen(activeReleaseNote.id);
+          }
+          setActiveReleaseNote(null);
+        }}
       />
 
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="no-print fixed right-5 bottom-5 z-50 flex max-w-md items-center gap-2.5 rounded-xl border border-[#2a4239] bg-[#1a2c25] px-4 py-3 text-xs font-medium text-[#edf5f1] shadow-xl"
+          className={`no-print fixed bottom-5 z-50 flex max-w-md items-center gap-2.5 rounded-xl border border-[#2a4239] bg-[#1a2c25] px-4 py-3 text-xs font-medium text-[#edf5f1] shadow-xl ${
+            contactDevOpen ? 'left-5 sm:left-auto sm:right-[392px]' : 'right-5'
+          }`}
         >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-[#7fd4b8]" />
           <span className="leading-snug">{toast}</span>

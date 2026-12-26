@@ -22,8 +22,10 @@ import {
   formatEmailSubjectPreview,
   getGmailConnection,
   isValidEmailAddress,
+  loadPreferredSenderEmail,
   loadSavedEmailTemplate,
   saveEmailTemplate,
+  savePreferredSenderEmail,
   sendEmployeeDtrEmail,
 } from '../../utils/gmailDtr';
 import { MONTH_NAMES } from '../../utils/dtrEngine';
@@ -35,6 +37,7 @@ interface EmailDtrModalProps {
   month: number;
   year: number;
   effectiveOnline?: boolean;
+  defaultSenderEmail?: string;
   onSwitchOnline?: () => void;
   onClose: () => void;
   onSentSummary?: (sentCount: number, failedCount: number) => void;
@@ -57,6 +60,7 @@ export function EmailDtrModal({
   month,
   year,
   effectiveOnline = true,
+  defaultSenderEmail = '',
   onSwitchOnline,
   onClose,
   onSentSummary,
@@ -77,6 +81,9 @@ export function EmailDtrModal({
   const [emailTemplate, setEmailTemplate] = useState<DtrEmailTemplate>(() =>
     loadSavedEmailTemplate()
   );
+  const [preferredSenderEmail, setPreferredSenderEmail] = useState<string>(
+    () => loadPreferredSenderEmail() || defaultSenderEmail || ''
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -90,7 +97,8 @@ export function EmailDtrModal({
     setShowPreview(false);
     setShowDraftEditor(false);
     setEmailTemplate(loadSavedEmailTemplate());
-  }, [open, targets]);
+    setPreferredSenderEmail(loadPreferredSenderEmail() || defaultSenderEmail || '');
+  }, [open, targets, defaultSenderEmail]);
 
   const updateTemplate = (patch: Partial<DtrEmailTemplate>) => {
     setEmailTemplate((prev) => {
@@ -139,7 +147,7 @@ export function EmailDtrModal({
     setAuthError(null);
     setIsConnecting(true);
     try {
-      const { email } = await connectGmailForSending();
+      const { email } = await connectGmailForSending(preferredSenderEmail);
       setGmailConnected(true);
       setGmailEmail(email);
     } catch (err) {
@@ -277,7 +285,7 @@ export function EmailDtrModal({
           )}
 
           {/* Gmail Connection Box */}
-          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-4 py-3">
+          <div className="space-y-2.5 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-4 py-3">
             {gmailConnected ? (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -287,6 +295,13 @@ export function EmailDtrModal({
                   <div className="truncate font-medium text-[var(--app-ink)]">
                     Sending from {gmailEmail}
                   </div>
+                  {preferredSenderEmail &&
+                    gmailEmail &&
+                    gmailEmail.toLowerCase() !== preferredSenderEmail.trim().toLowerCase() && (
+                      <div className="mt-0.5 text-[11px] text-amber-800 dark:text-[#e2b45d]">
+                        Preferred sender is {preferredSenderEmail} — click Switch Account to sign in with it.
+                      </div>
+                    )}
                 </div>
                 {sendState !== 'sending' && (
                   <button
@@ -300,47 +315,69 @@ export function EmailDtrModal({
                 )}
               </div>
             ) : (
-              <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
-                <div className="min-w-0">
-                  <div className="font-semibold text-[var(--app-ink)]">
-                    Connect Gmail to send DTR emails
+              <>
+                <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[var(--app-ink)]">
+                      Connect your Google or DepEd email to send DTRs
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--app-ink-muted)]">
+                      Sign in with any individual DepEd email, school email, or Gmail account so replies come straight back to you.
+                    </div>
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[var(--app-ink-muted)]">
-                    Sign in with Google to send each employee their own DTR. Access stays in memory only.
-                  </div>
+                  {/* Standard Sign in with Google button */}
+                  <button
+                    type="button"
+                    disabled={isConnecting || !effectiveOnline}
+                    onClick={() => void handleConnectGoogle()}
+                    className="inline-flex h-10 shrink-0 items-center gap-2.5 rounded-full border border-[#747775] bg-white px-4 text-[13px] font-medium text-[#1f1f1f] shadow-xs transition-colors hover:bg-[#f8f9fa] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {isConnecting ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-[#444746]" />
+                    ) : (
+                      <svg className="h-4 w-4 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
+                        <path
+                          fill="#EA4335"
+                          d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                        />
+                        <path
+                          fill="#4285F4"
+                          d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                        />
+                      </svg>
+                    )}
+                    Sign in with Google
+                  </button>
                 </div>
-                {/* Standard Sign in with Google button */}
-                <button
-                  type="button"
-                  disabled={isConnecting || !effectiveOnline}
-                  onClick={() => void handleConnectGoogle()}
-                  className="inline-flex h-10 shrink-0 items-center gap-2.5 rounded-full border border-[#747775] bg-white px-4 text-[13px] font-medium text-[#1f1f1f] shadow-xs transition-colors hover:bg-[#f8f9fa] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
-                >
-                  {isConnecting ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-[#444746]" />
-                  ) : (
-                    <svg className="h-4 w-4 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
-                      <path
-                        fill="#EA4335"
-                        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                      />
-                      <path
-                        fill="#4285F4"
-                        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                      />
-                    </svg>
-                  )}
-                  Sign in with Google
-                </button>
-              </div>
+                <div className="flex flex-col gap-1 border-t border-[var(--app-border)]/70 pt-2.5 sm:flex-row sm:items-center sm:gap-2.5">
+                  <label
+                    htmlFor="preferred-sender-email"
+                    className="shrink-0 text-[11px] font-medium text-[var(--app-ink-secondary)]"
+                  >
+                    Sender email:
+                  </label>
+                  <input
+                    id="preferred-sender-email"
+                    type="email"
+                    value={preferredSenderEmail}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPreferredSenderEmail(val);
+                      savePreferredSenderEmail(val);
+                    }}
+                    placeholder="you@deped.gov.ph or school@gmail.com"
+                    className="min-w-0 flex-1 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1 text-xs text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+              </>
             )}
           </div>
 

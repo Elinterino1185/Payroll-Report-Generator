@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CalendarCheck2,
+  Camera,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   FileUp,
   Loader2,
+  Mail,
   RotateCcw,
+  Trash2,
   Undo2,
 } from 'lucide-react';
 import {
@@ -21,6 +24,7 @@ import {
   WeekdayKey,
 } from '../../types/dtr';
 import { parseDtrFilesBatch } from '../../utils/dtrUpload';
+import { isSafeRasterLogoDataUrl, processEmployeePhotoFile } from '../../utils/logoImage';
 import {
   UploadModalSummary,
   UploadProgressModal,
@@ -73,6 +77,8 @@ interface EmployeeWorksheetViewProps {
   onClearWorksheet: (employeeId: string) => void;
   undoCount?: number;
   onUndo?: (employeeId: string) => void;
+  onEmailEmployee?: (employeeId: string) => void;
+  onUpdateEmployeePhoto?: (employeeId: string, photoDataUrl: string) => void;
   onNavigate?: (section: DtrAppSection) => void;
 }
 
@@ -154,6 +160,8 @@ export function EmployeeWorksheetView({
   onClearWorksheet,
   undoCount = 0,
   onUndo,
+  onEmailEmployee,
+  onUpdateEmployeePhoto,
   onNavigate,
 }: EmployeeWorksheetViewProps) {
   const [editingRemarkDay, setEditingRemarkDay] = useState<number | null>(null);
@@ -174,7 +182,9 @@ export function EmployeeWorksheetView({
     showLeaveBranch: boolean;
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   const active =
     summaries.find((s) => s.employee.id === activeEmployeeId) || summaries[0];
@@ -467,24 +477,114 @@ export function EmployeeWorksheetView({
       <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5 lg:grid-cols-12">
         {/* Left: Employee Name, Month, Total D/HH/MM, Actions */}
         <div className="flex flex-col justify-between gap-4 lg:col-span-5">
-          <div>
-            <div className="text-xs font-medium text-[var(--app-ink-muted)]">
-              {active.employee.positionTitle} · {active.employee.department} · {payrollSheet} Sheet ·{' '}
-              {personnelCategory === 'non_teaching' ? 'Non-Teaching' : 'Teaching'}
-              {active.employee.gender && active.employee.gender !== 'unspecified'
-                ? ` · ${active.employee.gender === 'female' ? 'Female' : 'Male'}`
-                : ''}
-              {active.employee.civilStatus && active.employee.civilStatus !== 'unspecified'
-                ? ` · ${active.employee.civilStatus.charAt(0).toUpperCase() + active.employee.civilStatus.slice(1)}`
-                : ''}
-              {active.employee.isSoloParent ? ' · Solo Parent' : ''}
-              {active.employee.empNo ? ` · Emp #${active.employee.empNo}` : ''}
+          <div className="flex items-start gap-3.5">
+            {/* Employee Photo Placeholder */}
+            <div className="group relative shrink-0">
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file || !onUpdateEmployeePhoto) return;
+                  setImportError(null);
+                  setPhotoBusy(true);
+                  try {
+                    const dataUrl = await processEmployeePhotoFile(file);
+                    onUpdateEmployeePhoto(active.employee.id, dataUrl);
+                  } catch (err) {
+                    setImportError(
+                      err instanceof Error ? err.message : 'Unable to save employee photo.'
+                    );
+                  } finally {
+                    setPhotoBusy(false);
+                  }
+                }}
+              />
+              {(() => {
+                const safePhoto = isSafeRasterLogoDataUrl(active.employee.photoDataUrl)
+                  ? active.employee.photoDataUrl
+                  : null;
+                const initials = active.employee.name
+                  .split(/[\s,]+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase() || '')
+                  .join('');
+                return (
+                  <button
+                    type="button"
+                    disabled={photoBusy || !onUpdateEmployeePhoto}
+                    onClick={() => photoInputRef.current?.click()}
+                    title={
+                      safePhoto
+                        ? `Change photo for ${active.employee.name}`
+                        : `Upload photo for ${active.employee.name}`
+                    }
+                    className="relative flex h-20 w-20 flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-dashed border-[var(--app-border)] bg-[var(--app-surface-muted)] text-[var(--app-ink-muted)] transition-colors hover:border-teal-600/70 hover:text-teal-700 disabled:cursor-default dark:hover:text-teal-300"
+                  >
+                    {photoBusy ? (
+                      <Loader2 className="h-5 w-5 animate-spin text-teal-700 dark:text-teal-300" />
+                    ) : safePhoto ? (
+                      <>
+                        <img
+                          src={safePhoto}
+                          alt={`Portrait of ${active.employee.name}`}
+                          className="h-full w-full object-cover"
+                        />
+                        {onUpdateEmployeePhoto && (
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-[10px] font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100">
+                            Change
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-mono text-sm font-bold tracking-wider text-[var(--app-ink-secondary)]">
+                          {initials || 'ID'}
+                        </span>
+                        <span className="mt-1 inline-flex items-center gap-0.5 text-[10px] font-medium">
+                          <Camera className="h-3 w-3" />
+                          Photo
+                        </span>
+                      </>
+                    )}
+                  </button>
+                );
+              })()}
+              {onUpdateEmployeePhoto && isSafeRasterLogoDataUrl(active.employee.photoDataUrl) && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateEmployeePhoto(active.employee.id, '')}
+                  title="Remove employee photo"
+                  aria-label="Remove employee photo"
+                  className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-ink-muted)] shadow-xs transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              )}
             </div>
-            <h2 className="mt-0.5 text-lg font-bold tracking-tight text-[var(--app-ink)]">
-              {active.employee.name}
-            </h2>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--app-ink-secondary)]">
-              <span>For the Month of</span>
+
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-medium text-[var(--app-ink-muted)]">
+                {active.employee.positionTitle} · {active.employee.department} · {payrollSheet} Sheet ·{' '}
+                {personnelCategory === 'non_teaching' ? 'Non-Teaching' : 'Teaching'}
+                {active.employee.gender && active.employee.gender !== 'unspecified'
+                  ? ` · ${active.employee.gender === 'female' ? 'Female' : 'Male'}`
+                  : ''}
+                {active.employee.civilStatus && active.employee.civilStatus !== 'unspecified'
+                  ? ` · ${active.employee.civilStatus.charAt(0).toUpperCase() + active.employee.civilStatus.slice(1)}`
+                  : ''}
+                {active.employee.isSoloParent ? ' · Solo Parent' : ''}
+                {active.employee.empNo ? ` · Emp #${active.employee.empNo}` : ''}
+              </div>
+              <h2 className="mt-0.5 text-lg font-bold tracking-tight text-[var(--app-ink)]">
+                {active.employee.name}
+              </h2>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--app-ink-secondary)]">
+                <span>For the Month of</span>
               {onChangeMonthYear ? (
                 <div className="inline-flex items-center overflow-hidden rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)]">
                   <select
@@ -556,6 +656,7 @@ export function EmployeeWorksheetView({
                 </div>
               )}
             </div>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 border-t border-[var(--app-border)] pt-3">
@@ -585,6 +686,22 @@ export function EmployeeWorksheetView({
                 )}
                 {isImporting ? 'Reading DTR...' : 'Import DTR'}
               </button>
+              {onEmailEmployee && (
+                <button
+                  type="button"
+                  disabled={isImporting}
+                  title={
+                    active.employee.email?.trim()
+                      ? `Email this employee's DTR summary to ${active.employee.email.trim()}`
+                      : 'Review and email this employee (add email in DataSet if missing)'
+                  }
+                  onClick={() => onEmailEmployee(active.employee.id)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-teal-700/35 bg-teal-50/80 px-3 py-1.5 text-xs font-medium text-teal-900 hover:bg-teal-100/80 disabled:opacity-60 dark:border-teal-500/40 dark:bg-[#193028] dark:text-[#b7e8d6] dark:hover:bg-[#1f3b31] whitespace-nowrap"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  Email Employee
+                </button>
+              )}
               <button
                 type="button"
                 disabled={isImporting}

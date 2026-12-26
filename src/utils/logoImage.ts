@@ -81,3 +81,62 @@ export async function processSchoolLogoFile(file: File): Promise<string> {
     URL.revokeObjectURL(objectUrl);
   }
 }
+
+/**
+ * Resizes and center-crops an uploaded employee portrait to a compact 220x220 JPEG
+ * so worksheets stay visually identifiable without bloating SQLite or localStorage.
+ */
+export async function processEmployeePhotoFile(file: File): Promise<string> {
+  const mime = (file.type || '').toLowerCase();
+  if (!ALLOWED_LOGO_TYPES.has(mime)) {
+    throw new Error('Please upload a PNG, JPG, or WebP photo.');
+  }
+  if (file.size === 0) {
+    throw new Error('The selected photo file is empty.');
+  }
+  if (file.size > MAX_LOGO_FILE_BYTES) {
+    throw new Error('Employee photo must be smaller than 5 MB.');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not decode that image file.'));
+      el.src = objectUrl;
+    });
+
+    const srcW = img.naturalWidth || img.width;
+    const srcH = img.naturalHeight || img.height;
+    if (!srcW || !srcH) {
+      throw new Error('Invalid image dimensions.');
+    }
+
+    const side = Math.min(srcW, srcH);
+    const sx = Math.floor((srcW - side) / 2);
+    const sy = Math.floor((srcH - side) / 2);
+    const targetSize = 220;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetSize;
+    canvas.height = targetSize;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Unable to process employee photo in this browser.');
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetSize, targetSize);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize);
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+    if (!isSafeRasterLogoDataUrl(dataUrl)) {
+      throw new Error('Processed photo could not be encoded safely.');
+    }
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}

@@ -52,6 +52,7 @@ interface DashboardViewProps {
   dataSetStartRow: number;
   dataSetEndRow: number | null;
   effectiveOnline?: boolean;
+  defaultSenderEmail?: string;
   onSwitchOnline?: () => void;
   onChangeMonthYear: (month: number, year: number) => void;
   onNavigate: (section: DtrAppSection) => void;
@@ -66,6 +67,8 @@ interface DashboardViewProps {
       | 'shs_transmittal'
   ) => void;
   onExportForm7AndMpwrs: () => void;
+  onExportAllReportsPdf?: () => void;
+  onExportAllReportsExcel?: () => void;
   onExportWorkbook: () => void;
   onTriggerDataSetUpload: () => void;
   onImportDataSetFile: (
@@ -100,12 +103,15 @@ export function DashboardView({
   dataSetStartRow,
   dataSetEndRow,
   effectiveOnline = true,
+  defaultSenderEmail = '',
   onSwitchOnline,
   onChangeMonthYear,
   onNavigate,
   onOpenWorksheet,
   onOpenReport,
   onExportForm7AndMpwrs,
+  onExportAllReportsPdf,
+  onExportAllReportsExcel,
   onExportWorkbook,
   onTriggerDataSetUpload,
   onImportDataSetFile,
@@ -124,16 +130,24 @@ export function DashboardView({
   const [confirmClearRoster, setConfirmClearRoster] = useState(false);
   const [restoreMenuOpen, setRestoreMenuOpen] = useState(false);
   const restoreMenuRef = useRef<HTMLDivElement>(null);
+  const [allReportsMenuOpen, setAllReportsMenuOpen] = useState(false);
+  const allReportsMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!restoreMenuOpen) return;
+    if (!restoreMenuOpen && !allReportsMenuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (restoreMenuRef.current && !restoreMenuRef.current.contains(e.target as Node)) {
         setRestoreMenuOpen(false);
       }
+      if (allReportsMenuRef.current && !allReportsMenuRef.current.contains(e.target as Node)) {
+        setAllReportsMenuOpen(false);
+      }
     };
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setRestoreMenuOpen(false);
+      if (e.key === 'Escape') {
+        setRestoreMenuOpen(false);
+        setAllReportsMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleEsc);
@@ -141,7 +155,7 @@ export function DashboardView({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleEsc);
     };
-  }, [restoreMenuOpen]);
+  }, [restoreMenuOpen, allReportsMenuOpen]);
 
   const sortedRestoreSnapshots = useMemo(() => {
     const matching = historyItems.filter((h) => h.month === month && h.year === year);
@@ -596,14 +610,83 @@ export function DashboardView({
             <Mail className="h-3.5 w-3.5" />
             Email DTRs{emailableCount > 0 ? ` (${emailableCount})` : ''}
           </button>
-          <button
-            type="button"
-            onClick={onExportForm7AndMpwrs}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-[#f3faf7] transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap shrink-0"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Form 7 &amp; MPWRS
-          </button>
+          <div ref={allReportsMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setAllReportsMenuOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-[#f3faf7] transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" />
+              All Reports
+              <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+            </button>
+            {allReportsMenuOpen && (
+              <div className="absolute right-0 z-40 mt-1.5 w-68 overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-xl">
+                <div className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)]/70 px-3.5 py-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--app-ink)]">
+                    Generate All Reports
+                  </div>
+                  <div className="text-[11px] text-[var(--app-ink-muted)]">
+                    Form 7, MPWRS &amp; Transmittals ({MONTH_NAMES[month - 1]} {year})
+                  </div>
+                </div>
+                <div className="p-1.5 space-y-0.5">
+                  {onExportAllReportsPdf && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAllReportsMenuOpen(false);
+                        onExportAllReportsPdf();
+                      }}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--app-surface-muted)]"
+                    >
+                      <FileText className="mt-0.5 h-4 w-4 shrink-0 text-rose-700 dark:text-[#e58c94]" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[var(--app-ink)]">
+                          PDF Package (.pdf)
+                        </div>
+                        <div className="text-[11px] text-[var(--app-ink-muted)]">
+                          All 6 reports with exact folio sizes
+                        </div>
+                      </div>
+                    </button>
+                  )}
+                  {onExportAllReportsExcel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAllReportsMenuOpen(false);
+                        onExportAllReportsExcel();
+                      }}
+                      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--app-surface-muted)]"
+                    >
+                      <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[var(--app-ink)]">
+                          Excel Package (.xlsx)
+                        </div>
+                        <div className="text-[11px] text-[var(--app-ink-muted)]">
+                          All 6 formatted sheets in one file
+                        </div>
+                      </div>
+                    </button>
+                  )}
+                  <div className="my-1 border-t border-[var(--app-border)]/70" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAllReportsMenuOpen(false);
+                      onExportForm7AndMpwrs();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[var(--app-ink-secondary)] hover:bg-[var(--app-surface-muted)]"
+                  >
+                    <FileCheck2 className="h-3.5 w-3.5 text-[var(--app-ink-muted)]" />
+                    Form 7 &amp; MPWRS Only (.xlsx)
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onClick={onExportWorkbook}
@@ -1387,6 +1470,7 @@ export function DashboardView({
         month={month}
         year={year}
         effectiveOnline={effectiveOnline}
+        defaultSenderEmail={defaultSenderEmail}
         onSwitchOnline={onSwitchOnline}
         onClose={() => setEmailTargets(null)}
         onSentSummary={(sentCount, failedCount) => {

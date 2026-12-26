@@ -27,6 +27,24 @@ service cloud.firestore {
         && id.size() <= 128
         && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
+    function isValidQueryId(id) {
+      return id is string
+        && id.size() >= 8
+        && id.size() <= 64
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidTrackingKey(key) {
+      return key is string
+        && key.size() >= 32
+        && key.size() <= 64
+        && key.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidReleaseId(id) {
+      return id is string
+        && id.size() >= 3
+        && id.size() <= 64
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
     function isValidSchoolName(val) {
       return val is string
         && val.size() >= 1
@@ -37,6 +55,11 @@ service cloud.firestore {
         && val.size() >= 1
         && val.size() <= 30
         && val.matches('^[A-Za-z0-9\\-]+$');
+    }
+    function isSafeOptionalUrl(val) {
+      return val is string
+        && val.size() <= 300
+        && (val == '' || val.matches('^https?://[^\\s]+$'));
     }
     function isAdmin() {
       return isSignedIn()
@@ -98,6 +121,152 @@ service cloud.firestore {
         && data.keys().hasOnly(['role', 'createdAt'])
         && data.role == 'admin'
         && data.createdAt is timestamp;
+    }
+
+    function isValidSupportQuery(data) {
+      return data.keys().hasAll([
+          'queryId',
+          'trackingKey',
+          'category',
+          'subject',
+          'message',
+          'senderName',
+          'senderEmail',
+          'schoolName',
+          'appVersion',
+          'status',
+          'ownerReply',
+          'repliedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'queryId',
+          'trackingKey',
+          'category',
+          'subject',
+          'message',
+          'senderName',
+          'senderEmail',
+          'schoolName',
+          'appVersion',
+          'status',
+          'ownerReply',
+          'repliedBy',
+          'createdAt',
+          'updatedAt',
+          'repliedAt'
+        ])
+        && isValidQueryId(data.queryId)
+        && isValidTrackingKey(data.trackingKey)
+        && data.category is string
+        && data.category.size() >= 1
+        && data.category.size() <= 80
+        && data.subject is string
+        && data.subject.size() <= 150
+        && data.message is string
+        && data.message.size() >= 1
+        && data.message.size() <= 3000
+        && data.senderName is string
+        && data.senderName.size() <= 120
+        && data.senderEmail is string
+        && data.senderEmail.size() <= 254
+        && data.schoolName is string
+        && data.schoolName.size() <= 150
+        && data.appVersion is string
+        && data.appVersion.size() <= 32
+        && data.status is string
+        && data.status in ['open', 'replied', 'closed']
+        && data.ownerReply is string
+        && data.ownerReply.size() <= 3000
+        && data.repliedBy is string
+        && data.repliedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('repliedAt' in data) || data.repliedAt == null || data.repliedAt is timestamp);
+    }
+
+    function isValidQueryReply(data) {
+      return data.keys().hasAll([
+          'trackingKey',
+          'category',
+          'subject',
+          'status',
+          'ownerReply',
+          'repliedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'trackingKey',
+          'category',
+          'subject',
+          'status',
+          'ownerReply',
+          'repliedBy',
+          'repliedAt',
+          'updatedAt'
+        ])
+        && isValidTrackingKey(data.trackingKey)
+        && data.category is string
+        && data.category.size() >= 1
+        && data.category.size() <= 80
+        && data.subject is string
+        && data.subject.size() <= 150
+        && data.status is string
+        && data.status in ['open', 'replied', 'closed']
+        && data.ownerReply is string
+        && data.ownerReply.size() <= 3000
+        && data.repliedBy is string
+        && data.repliedBy.size() <= 128
+        && data.updatedAt is timestamp
+        && (!('repliedAt' in data) || data.repliedAt == null || data.repliedAt is timestamp);
+    }
+
+    function isValidReleaseNote(data) {
+      return data.keys().hasAll([
+          'id',
+          'version',
+          'title',
+          'summary',
+          'highlights',
+          'updateUrl',
+          'active',
+          'publishedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'version',
+          'title',
+          'summary',
+          'highlights',
+          'updateUrl',
+          'active',
+          'publishedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidReleaseId(data.id)
+        && data.version is string
+        && data.version.size() >= 1
+        && data.version.size() <= 32
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 600
+        && data.highlights is list
+        && data.highlights.size() <= 12
+        && (data.highlights.size() == 0 || (data.highlights[0] is string && data.highlights[0].size() <= 200))
+        && isSafeOptionalUrl(data.updateUrl)
+        && data.active is bool
+        && data.publishedBy is string
+        && data.publishedBy.size() >= 1
+        && data.publishedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isOneTimeInstallerActivation(serialId) {
@@ -182,6 +351,104 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isAdmin() && isValidAdminId(adminId);
+    }
+
+    // Collection: /support_queries/{queryId} (contains sender PII — admin read/list/update/delete only)
+    match /support_queries/{queryId} {
+      allow get: if isAdmin() && isValidQueryId(queryId);
+      allow list: if isAdmin();
+
+      allow create: if isValidQueryId(queryId)
+        && isValidSupportQuery(incoming())
+        && incoming().queryId == queryId
+        && incoming().status == 'open'
+        && incoming().ownerReply == ''
+        && incoming().repliedBy == ''
+        && (!('repliedAt' in incoming()) || incoming().repliedAt == null)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidQueryId(queryId)
+        && isValidSupportQuery(incoming())
+        && incoming().queryId == existing().queryId
+        && incoming().trackingKey == existing().trackingKey
+        && incoming().createdAt == existing().createdAt
+        && (incoming().repliedBy == '' || incoming().repliedBy == request.auth.uid)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'ownerReply',
+          'repliedBy',
+          'repliedAt',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidQueryId(queryId);
+    }
+
+    // Collection: /query_replies/{trackingKey} (PII-free reply capability doc — exact get only, no list)
+    match /query_replies/{trackingKey} {
+      allow get: if isValidTrackingKey(trackingKey);
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidTrackingKey(trackingKey)
+        && isValidQueryReply(incoming())
+        && incoming().trackingKey == trackingKey
+        && (incoming().repliedBy == '' || incoming().repliedBy == request.auth.uid)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidTrackingKey(trackingKey)
+        && isValidQueryReply(incoming())
+        && incoming().trackingKey == existing().trackingKey
+        && (incoming().repliedBy == '' || incoming().repliedBy == request.auth.uid)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'category',
+          'subject',
+          'status',
+          'ownerReply',
+          'repliedBy',
+          'repliedAt',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidTrackingKey(trackingKey);
+    }
+
+    // Collection: /release_notes/{releaseId} (active notes readable online; drafts/writes admin-only)
+    match /release_notes/{releaseId} {
+      allow get: if isValidReleaseId(releaseId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidReleaseId(releaseId)
+        && isValidReleaseNote(incoming())
+        && incoming().id == releaseId
+        && incoming().publishedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidReleaseId(releaseId)
+        && isValidReleaseNote(incoming())
+        && incoming().id == existing().id
+        && incoming().publishedBy == existing().publishedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'version',
+          'title',
+          'summary',
+          'highlights',
+          'updateUrl',
+          'active',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidReleaseId(releaseId);
     }
   }
 }
