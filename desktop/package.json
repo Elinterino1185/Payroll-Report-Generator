@@ -12,12 +12,12 @@
   "dependencies": {
     "@google/genai": "^2.4.0",
     "dotenv": "^17.2.3",
-    "electron-updater": "^6.3.9",
+    "electron-updater": "^6.8.11",
     "express": "^4.21.2",
     "sql.js": "^1.17.0"
   },
   "devDependencies": {
     "electron": "^35.0.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^26.18.0"
   }
 }
