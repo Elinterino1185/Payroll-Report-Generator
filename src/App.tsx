@@ -798,7 +798,10 @@ export default function App() {
       month,
       year,
       updatedAt: now,
-      employees: JSON.parse(JSON.stringify(employees)) as SchoolEmployee[],
+      employees: (JSON.parse(JSON.stringify(employees)) as SchoolEmployee[]).map((emp) => ({
+        ...emp,
+        photoDataUrl: undefined,
+      })),
       monthSheets: JSON.parse(JSON.stringify(activeMonthSheets)) as Record<
         string,
         EmployeeMonthlySheet
@@ -836,9 +839,15 @@ export default function App() {
     }
 
     const snapKey = getMonthKey(snapshot.year, snapshot.month);
-    const restoredEmployees = JSON.parse(
-      JSON.stringify(snapshot.employees)
-    ) as SchoolEmployee[];
+    const currentPhotosById = new Map(
+      employees.filter((e) => e.photoDataUrl).map((e) => [e.id, e.photoDataUrl])
+    );
+    const restoredEmployees = (
+      JSON.parse(JSON.stringify(snapshot.employees)) as SchoolEmployee[]
+    ).map((emp) => ({
+      ...emp,
+      photoDataUrl: emp.photoDataUrl || currentPhotosById.get(emp.id),
+    }));
     const restoredSheets = JSON.parse(
       JSON.stringify(snapshot.monthSheets || {})
     ) as Record<string, EmployeeMonthlySheet>;

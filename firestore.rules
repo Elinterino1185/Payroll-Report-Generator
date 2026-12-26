@@ -222,6 +222,10 @@ service cloud.firestore {
         && (!('repliedAt' in data) || data.repliedAt == null || data.repliedAt is timestamp);
     }
 
+    function isValidHighlightItem(list, idx) {
+      return list.size() <= idx || (list[idx] is string && list[idx].size() <= 200);
+    }
+
     function isValidReleaseNote(data) {
       return data.keys().hasAll([
           'id',
@@ -259,7 +263,18 @@ service cloud.firestore {
         && data.summary.size() <= 600
         && data.highlights is list
         && data.highlights.size() <= 12
-        && (data.highlights.size() == 0 || (data.highlights[0] is string && data.highlights[0].size() <= 200))
+        && isValidHighlightItem(data.highlights, 0)
+        && isValidHighlightItem(data.highlights, 1)
+        && isValidHighlightItem(data.highlights, 2)
+        && isValidHighlightItem(data.highlights, 3)
+        && isValidHighlightItem(data.highlights, 4)
+        && isValidHighlightItem(data.highlights, 5)
+        && isValidHighlightItem(data.highlights, 6)
+        && isValidHighlightItem(data.highlights, 7)
+        && isValidHighlightItem(data.highlights, 8)
+        && isValidHighlightItem(data.highlights, 9)
+        && isValidHighlightItem(data.highlights, 10)
+        && isValidHighlightItem(data.highlights, 11)
         && isSafeOptionalUrl(data.updateUrl)
         && data.active is bool
         && data.publishedBy is string

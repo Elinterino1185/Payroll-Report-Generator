@@ -114,11 +114,15 @@ export function createReportHistorySnapshot(params: {
   const defaultTitle = `${MONTH_NAMES[params.month - 1] || 'Month'} ${params.year} — Payroll Report`;
   const trimmedTitle = (params.title || '').trim() || defaultTitle;
 
-  // Omit duplicate large raster logo blob inside snapshots to preserve browser storage quota
+  // Omit duplicate large raster logo & employee portrait blobs inside snapshots to preserve browser storage quota
   const settingsWithoutLogo: SchoolSettings = {
     ...cloneDeep(params.settings),
     schoolLogoDataUrl: undefined,
   };
+  const employeesWithoutPhotos: SchoolEmployee[] = cloneDeep(params.employees).map((emp) => ({
+    ...emp,
+    photoDataUrl: undefined,
+  }));
 
   return {
     id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -129,7 +133,7 @@ export function createReportHistorySnapshot(params: {
     updatedAt: now,
     note: params.note?.trim() || undefined,
     autoSaved: params.autoSaved,
-    employees: cloneDeep(params.employees),
+    employees: employeesWithoutPhotos,
     monthSheets: cloneDeep(params.monthSheets),
     settingsSnapshot: settingsWithoutLogo,
     dataSetStartRow: params.dataSetStartRow,

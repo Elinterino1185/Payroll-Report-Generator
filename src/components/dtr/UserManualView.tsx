@@ -75,11 +75,20 @@ const MANUAL_SECTIONS: ManualSection[] = [
       'security questions',
       'offline',
       'online',
+      'theme',
+      'themes',
+      'appearance',
       'day',
       'dusk',
+      'royal',
+      'parchment',
+      'midnight',
+      'graphite',
       'dark mode',
       'template',
       'school name',
+      'email',
+      'release notes',
     ],
     blocks: [
       {
@@ -88,7 +97,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Step 1 — Create your sign-in account',
             detail:
-              'On first launch, create your administrator username, password (at least 8 characters), and 2 security questions. Once registered, sign-up closes and future launches show the normal Sign In screen.',
+              'On first launch, create your administrator username, email address (your DepEd, school, or Gmail address — not limited to any fixed address), password (at least 8 characters), and 2 security questions. Once registered, sign-up closes and future launches show the normal Sign In screen.',
           },
           {
             lead: 'Step 2 — Add your school details',
@@ -111,19 +120,24 @@ const MANUAL_SECTIONS: ManualSection[] = [
               'Click this button anytime to download a blank Excel roster template straight to your Downloads folder—no OneDrive or email sign-in needed.',
           },
           {
-            lead: 'Month & Year picker (on the Dashboard)',
+            lead: 'Save History, Restore History & Generate All Reports (top-right)',
             detail:
-              'Pick the month and year you are working on. Each month keeps its own DTR records separate so your older months stay untouched.',
+              'Save a snapshot of your current month, jump straight to Report History to restore a previous month or worksheet, or click Generate All Reports to export all 6 official reports at once in PDF or Excel.',
           },
           {
             lead: 'Offline / Online switch (bottom-left)',
             detail:
-              'Keep it on Offline Mode while doing normal DTR work—your data stays safely on your own computer. Switch to Online Mode only when emailing DTRs, reading camera photos of DTRs, or checking for app updates.',
+              'Keep it on Offline Mode while doing normal DTR work—your data stays safely on your own computer. Switch to Online Mode when emailing DTRs, reading camera photos of DTRs, receiving release note pop-ups, sending developer inquiries, or checking for app updates.',
           },
           {
-            lead: 'Day / Dusk switch (bottom-left)',
+            lead: 'Day / Dusk & 6 selectable themes',
             detail:
-              'Switches the screen between a bright light background (Day) and a softer dark background (Dusk) if your eyes get tired.',
+              'Use the quick Day / Dusk toggle at the bottom-left anytime, or open School Settings → Appearance & Theme to pick from 6 comfortable color themes (Day, Dusk, Royal, Parchment, Midnight, and Graphite).',
+          },
+          {
+            lead: 'Contact Developer & Release Notes pop-up',
+            detail:
+              'Click Contact Developer at the bottom-left to open the floating support box and receive direct replies. When you sign in while online, newly published Release Notes automatically pop up so you stay informed of updates.',
           },
         ],
       },
@@ -171,7 +185,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Step 2 — Type your employees starting at Row 5',
             detail:
-              'Put each person’s Name (LAST, FIRST M.), Employee Number, Position (e.g., Teacher I), Department (JHS, SHS, or NTP), Basic Monthly Salary, Birthday, Email, and Monday–Friday work hours. Save the Excel file.',
+              'Put each person’s Name (LAST, FIRST M.), Employee Number, Position (e.g., Teacher I), Department (JHS, SHS, or NTP), Basic Monthly Salary, Birthday, Email, and Monday–Friday work hours. Email columns are detected automatically even if you rearrange columns. Save the Excel file.',
           },
           {
             lead: 'Step 3 — Upload the file into the app',
@@ -252,6 +266,11 @@ const MANUAL_SECTIONS: ManualSection[] = [
             detail:
               'Trailing biometric IDs like (3) or (67), MA. vs MARIA, and spaced compound names are matched automatically. Files for people who are not in your DataSet roster are automatically skipped and listed under Disregarded.',
           },
+          {
+            lead: 'Step 4 — Review the Uploaded DTRs Report',
+            detail:
+              'Below the upload box on Import PDF DTRs, a full report table lists every uploaded DTR (matched employees, loaded days, skipped files, and any errors) so you can verify your batch right away and jump straight to any worksheet.',
+          },
         ],
       },
       {
@@ -265,7 +284,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Double-check before saving',
             detail:
-              'Always glance at the preview times shown on screen before clicking Apply Imported DTRs so you can fix any blurry numbers right away.',
+              'Always glance at the preview times shown on screen before clicking Apply Imported DTRs so you can fix any blurry numbers right away. If DTRs were loaded under another month/year, click the quick switch button to jump to that period.',
           },
         ],
       },
@@ -300,6 +319,10 @@ const MANUAL_SECTIONS: ManualSection[] = [
       'undo',
       'fill',
       'red',
+      'photo',
+      'picture',
+      'portrait',
+      'email employee',
     ],
     blocks: [
       {
@@ -308,7 +331,12 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Open anyone’s DTR sheet',
             detail:
-              'Click any employee’s name on the Dashboard or go to Employee Worksheets and pick their name from the list.',
+              'Click any employee’s name on the Dashboard or go to Employee Worksheets and pick their name from the list. You can also switch Month & Year right on the worksheet header.',
+          },
+          {
+            lead: 'Add an Employee Photo for quick identification',
+            detail:
+              'Click the portrait photo placeholder beside the employee’s name to upload their picture (automatically cropped and resized for fast loading). Click the small trash icon on the photo to remove it anytime.',
           },
           {
             lead: 'Watch for red numbers',
@@ -323,7 +351,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Handy shortcut buttons at the top',
             detail:
-              'Click Fill from Schedule to auto-fill blank weekdays with their normal hours, Undo to step back if you made a mistake, or Clear Worksheet to start that person’s month over.',
+              'Click Fill from Schedule to auto-fill blank weekdays with their normal hours, Undo to step back if you made a mistake, Email Employee to send only that person’s DTR summary, or Clear Worksheet to start that person’s month over.',
           },
         ],
       },
@@ -451,22 +479,22 @@ const MANUAL_SECTIONS: ManualSection[] = [
         ],
       },
       {
-        heading: 'Downloading Your Excel Reports',
+        heading: 'Downloading Your Official Reports (PDF or Excel)',
         points: [
           {
-            lead: 'Download one report at a time',
+            lead: 'Generate All Reports in one click (PDF or Excel)',
             detail:
-              'Inside any Form 7, MPWRS, or Transmittal page, click its Export Excel button to save just that sheet, ready for printing on Legal/Folio paper.',
+              'Click the green Generate All Reports button at the top-right to export all 6 official reports together (JHS/SHS Form 7, JHS/SHS MPWRS, and JHS/SHS Transmittals) while preserving official DepEd formatting. Choose PDF (.pdf) for print-ready exact folio pages, or Excel (.xlsx) for 6 formatted spreadsheet tabs.',
           },
           {
-            lead: 'Download everything in one Excel file',
+            lead: 'Download one report or full workbook',
             detail:
-              'Click the green Export Excel button at the top-right of the screen to download a complete workbook containing the DataSet, every staff member’s DTR sheet, Form 7, MPWRS, and Transmittals together.',
+              'Inside any report page, click its Export Excel button for that single sheet. From the Generate All Reports dropdown, you can also pick Form 7 & MPWRS Only (.xlsx) or Full Workbook + Worksheets (.xlsx).',
           },
         ],
       },
     ],
-    tip: 'Every time you click the top-right Export Excel button, the app also saves a copy in Report History automatically.',
+    tip: 'Every time you export reports from the top-right menu, the app also saves a copy in Report History automatically.',
   },
   {
     id: 'email-dispatch',
@@ -481,12 +509,12 @@ const MANUAL_SECTIONS: ManualSection[] = [
     keywords: ['email', 'gmail', 'send', 'online mode', 'teachers', 'staff'],
     blocks: [
       {
-        heading: 'How to Send DTR Emails',
+        heading: 'How to Send DTR Emails (Batch or Individual)',
         points: [
           {
             lead: 'Step 1 — Make sure staff emails are filled in',
             detail:
-              'Check DataSet to make sure each employee has their email address entered.',
+              'Staff email addresses are read automatically from your DataSet Excel file (you can also view or edit them inside DataSet).',
           },
           {
             lead: 'Step 2 — Turn on Online Mode',
@@ -494,9 +522,9 @@ const MANUAL_SECTIONS: ManualSection[] = [
               'Switch the bottom-left toggle from Offline Mode to Online Mode so the app can connect to Gmail.',
           },
           {
-            lead: 'Step 3 — Sign in & send',
+            lead: 'Step 3 — Use any school, DepEd, or Gmail account',
             detail:
-              'On the Dashboard, click Email DTRs, sign in with your school or DepEd Google account, check the list of people who will receive emails, and click Send.',
+              'Click Email DTRs on the Dashboard to send to multiple staff, or click Email Employee inside a specific Employee Worksheet to email just that person. The sender email defaults to the email entered during first-time setup and can be changed anytime.',
           },
         ],
       },
@@ -535,9 +563,9 @@ const MANUAL_SECTIONS: ManualSection[] = [
               'Click Save History at the top-right when a month is complete. This locks in a copy you can reopen anytime under Report History.',
           },
           {
-            lead: 'Reopen an old month safely',
+            lead: 'Reopen & restore a previous period safely',
             detail:
-              'Clicking Load on a saved report will automatically save a backup of what you are currently working on first, so nothing gets overwritten by accident.',
+              'Click Restore History in the top bar (or open Report History) and select a saved period to restore previous worksheets, Form 7, and MPWRS. Restoring automatically backs up your current unsaved work first and keeps live employee portrait photos intact.',
           },
         ],
       },
@@ -580,6 +608,13 @@ const MANUAL_SECTIONS: ManualSection[] = [
       'check for updates',
       'restart',
       'password',
+      'theme',
+      'appearance',
+      'royal',
+      'parchment',
+      'midnight',
+      'graphite',
+      'release notes',
     ],
     blocks: [
       {
@@ -589,6 +624,11 @@ const MANUAL_SECTIONS: ManualSection[] = [
             lead: 'School Profile',
             detail:
               'Set your School Seal/Logo, School Name, Station Code, Region & Division, and default PERA/ACA amount.',
+          },
+          {
+            lead: 'Appearance & Theme',
+            detail:
+              'Pick from 6 eye-comfort themes (Day, Dusk, Royal, Parchment, Midnight, and Graphite) with live preview cards. Your chosen theme applies immediately across the whole workspace.',
           },
           {
             lead: 'Rules & Holidays',
@@ -613,20 +653,92 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Update inside the app—no need to uninstall',
             detail:
-              'Switch to Online Mode, go to School Settings → Advanced, and click Check for Updates. If a newer version is ready, wait for the download bar to finish, then click Restart & Install.',
+              'Switch to Online Mode, go to School Settings → Advanced, and click Check for Updates. While checking, the status displays "Checking new updates releases". When a newer version is ready, wait for the download bar to finish, then click Restart & Install.',
+          },
+          {
+            lead: 'Release Notes Pop-Up after login',
+            detail:
+              'When connected online, any newly published release notes pop up automatically after sign-in so you can review what changed or open the update link right away.',
           },
           {
             lead: 'Your school data stays safe',
             detail:
-              'Updating only refreshes the program itself—your saved staff list, DTRs, and school settings remain untouched.',
+              'Updating only refreshes the program itself—your saved staff list, DTRs, photos, and school settings remain untouched.',
           },
         ],
       },
     ],
   },
   {
-    id: 'troubleshooting',
+    id: 'support-owner',
     number: '10',
+    shortTitle: 'Support & Owner',
+    title: 'Contact Developer & Mother Software Owner Console',
+    summary:
+      'Send feedback or questions directly to the developer and see how the software owner manages replies, updates, and licenses.',
+    icon: ShieldCheck,
+    keywords: [
+      'contact developer',
+      'support',
+      'feedback',
+      'suggestion',
+      'question',
+      'reply',
+      'inbox',
+      'mother',
+      'owner console',
+      'secondary',
+      'release notes',
+      'serial key',
+      'security question',
+    ],
+    blocks: [
+      {
+        heading: 'Contact Developer (For All Schools)',
+        points: [
+          {
+            lead: 'Send an inquiry from the sidebar',
+            detail:
+              'Click Contact Developer at the bottom-left to open the floating support box. Choose a subject category (such as Suggestion, Question, Bug Report, or Licensing), enter your message, and click Send to Developer Inbox while in Online Mode.',
+          },
+          {
+            lead: 'Read direct developer replies inside the app',
+            detail:
+              'Switch to the My Inquiries tab inside Contact Developer to check replies straight from the developer. When a new reply arrives, a number badge appears on the Contact Developer button.',
+          },
+          {
+            lead: 'Backup email & copy options',
+            detail:
+              'If you are offline or prefer email, the support box also lets you open your email app, send via Gmail, or copy your formatted message.',
+          },
+        ],
+      },
+      {
+        heading: 'Mother Software vs. Secondary Installations (Owner Only)',
+        points: [
+          {
+            lead: 'Separate Mother Administrator account',
+            detail:
+              'Open Owner Console from the sidebar footer (or press Ctrl+Shift+K). On first open, the software owner creates a separate Mother Administrator username, password, and a custom nominated security question for password recovery—completely separate from school logins.',
+          },
+          {
+            lead: 'Cloud owner verification',
+            detail:
+              'After unlocking the Mother Account, the owner verifies their authorized Google account to access the Developer Inbox (reply directly to schools), Release Notes & Updates publisher (push pop-ups to online users), Serial Keys & Licensing, and Mother Account security settings.',
+          },
+          {
+            lead: 'Secondary school mode',
+            detail:
+              'All other school installations run in Secondary mode and cannot view other schools’ inquiries, edit release notes, or generate serial keys.',
+          },
+        ],
+      },
+    ],
+    tip: 'If you ever forget your Mother Administrator password, click Forgot Password? on the Owner Console sign-in screen and answer your nominated security question.',
+  },
+  {
+    id: 'troubleshooting',
+    number: '11',
     shortTitle: 'Common Questions',
     title: 'Quick Answers When Something Looks Wrong',
     summary:
@@ -673,6 +785,11 @@ const MANUAL_SECTIONS: ManualSection[] = [
             lead: 'Installing asks for School Name, School ID & Serial Number',
             detail:
               'Before installing the Windows desktop app, connect to the internet and enter your assigned School Name, School ID, and Serial Number (PRG-XXXX-XXXX-XXXX) provided by the software owner. All three must match, and each key works once unless reactivated.',
+          },
+          {
+            lead: 'Forgot Mother Administrator password',
+            detail:
+              'On the Owner Console sign-in screen, click Forgot Password?, enter your Mother Admin username, and answer your nominated security question to set a new password.',
           },
           {
             lead: 'Want to clear old school name/signatories to set up a different school?',
