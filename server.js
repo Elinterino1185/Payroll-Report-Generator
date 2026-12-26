@@ -11,6 +11,7 @@ import "dotenv/config";
 import crypto from "crypto";
 import express from "express";
 import fs2 from "fs";
+import http from "http";
 import path2 from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
@@ -1985,6 +1986,15 @@ async function startServer() {
   app.listen(PORT, HOST, () => {
     console.log(`Payroll Reports Generator server listening on http://${HOST}:${PORT}`);
   });
+  if (HOST === "127.0.0.1") {
+    try {
+      const ipv6LoopbackServer = http.createServer(app);
+      ipv6LoopbackServer.on("error", () => {
+      });
+      ipv6LoopbackServer.listen(PORT, "::1");
+    } catch {
+    }
+  }
 }
 startServer().catch((err) => {
   console.error("Failed to start server:", err);

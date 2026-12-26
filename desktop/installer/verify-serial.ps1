@@ -1,9 +1,10 @@
 param(
-  [ValidateSet("activate", "verifyExisting")]
+  [ValidateSet("activate", "verifyExisting", "writeSavedIni")]
   [string]$Mode = "activate",
   [string]$SerialKey = "",
   [string]$SchoolName = "",
-  [string]$SchoolId = ""
+  [string]$SchoolId = "",
+  [string]$OutFile = ""
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,8 +31,28 @@ $regPath = "HKCU:\Software\PayrollReportsGenerator"
 function Get-MachineFingerprint {
   $mg = ""
   try {
-    $mg = [string](Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Cryptography" -Name "MachineGuid" -ErrorAction Stop).MachineGuid
+    $regBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+      [Microsoft.Win32.RegistryHive]::LocalMachine,
+      [Microsoft.Win32.RegistryView]::Registry64
+    )
+    try {
+      $cryptKey = $regBase.OpenSubKey("SOFTWARE\Microsoft\Cryptography")
+      if ($null -ne $cryptKey) {
+        try {
+          $mg = [string]$cryptKey.GetValue("MachineGuid")
+        } finally {
+          $cryptKey.Dispose()
+        }
+      }
+    } finally {
+      $regBase.Dispose()
+    }
   } catch {}
+  if ([string]::IsNullOrWhiteSpace($mg)) {
+    try {
+      $mg = [string](Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Cryptography" -Name "MachineGuid" -ErrorAction Stop).MachineGuid
+    } catch {}
+  }
   $bu = ""
   try {
     $bu = [string](Get-CimInstance -ClassName Win32_ComputerSystemProduct -ErrorAction Stop).UUID
@@ -223,6 +244,22 @@ function Test-LocalReceiptValid {
 
 $currentFp = Get-MachineFingerprint
 
+if ($Mode -eq "writeSavedIni") {
+  $localReceipt = Read-LocalLicense
+  if (-not (Test-LocalReceiptValid -Receipt $localReceipt -CurrentFp $currentFp)) {
+    exit 1
+  }
+  if ([string]::IsNullOrWhiteSpace($OutFile)) {
+    exit 2
+  }
+  $sName = ([string]$localReceipt.schoolName).Trim() -replace '[\r\n]+', ' '
+  $sId = ([string]$localReceipt.schoolId).Trim().ToUpperInvariant() -replace '[\r\n]+', ''
+  $sKey = ([string]$localReceipt.serial).Trim().ToUpperInvariant() -replace '[\r\n]+', ''
+  $iniBody = "[Saved]`r`nSchoolName=$sName`r`nSchoolId=$sId`r`nSerialKey=$sKey`r`n"
+  [System.IO.File]::WriteAllText($OutFile, $iniBody, [System.Text.Encoding]::Unicode)
+  exit 0
+}
+
 if ($Mode -eq "verifyExisting") {
   $localReceipt = Read-LocalLicense
   if (-not (Test-LocalReceiptValid -Receipt $localReceipt -CurrentFp $currentFp)) {
@@ -246,8 +283,10 @@ if ($Mode -eq "verifyExisting") {
       Write-Output "Serial Number '$sn' is no longer registered. Installation aborted."
       exit 16
     }
-    Write-Output "Online verification required to confirm license status before updating. Please connect to the internet."
-    exit 4
+    # Local DPAPI + hardware fingerprint receipt is already valid on this PC;
+    # allow the silent build update to finish even if offline (app monitors online license continuously).
+    Write-Output "VERIFIED_SILENT_LOCAL:$sn"
+    exit 0
   }
 
   $docStatus = ""
@@ -371,14 +410,21 @@ if ($status -eq "revoked") {
 
 if ($status -eq "used") {
   $localReceipt = Read-LocalLicense
-  $samePcVerified = (Test-LocalReceiptValid -Receipt $localReceipt -CurrentFp $currentFp) -and
-    (([string]$localReceipt.serial).ToUpperInvariant() -eq $sn) -and
+  $sameHardwarePc = (-not [string]::IsNullOrWhiteSpace($docFp)) -and
     ($docFp -eq $currentFp) -and
-    (-not [string]::IsNullOrWhiteSpace($docToken)) -and
-    ([string]$localReceipt.activationToken -eq $docToken)
+    ($docToken -match '^[A-Za-z0-9]{32,64}$')
 
-  if ($samePcVerified) {
-    Save-LocalLicense -Serial $sn -CleanSchoolName $storedSchoolName -SchoolIdUpper $inputSchoolIdNorm -Fingerprint $currentFp -Token $docToken -ActivatedAt ([string]$localReceipt.activatedAt)
+  if ($sameHardwarePc) {
+    $preservedAt = ""
+    if ((Test-LocalReceiptValid -Receipt $localReceipt -CurrentFp $currentFp) -and -not [string]::IsNullOrWhiteSpace([string]$localReceipt.activatedAt)) {
+      $preservedAt = [string]$localReceipt.activatedAt
+    } else {
+      try { $preservedAt = [string]$doc.fields.usedAt.timestampValue } catch {}
+    }
+    if ([string]::IsNullOrWhiteSpace($preservedAt)) {
+      $preservedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    }
+    Save-LocalLicense -Serial $sn -CleanSchoolName $storedSchoolName -SchoolIdUpper $inputSchoolIdNorm -Fingerprint $currentFp -Token $docToken -ActivatedAt $preservedAt
     Write-Output "VERIFIED_EXISTING:$sn"
     exit 0
   }

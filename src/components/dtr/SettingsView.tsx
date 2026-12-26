@@ -781,7 +781,7 @@ export function SettingsView({
                   onClick={() => window.desktopApp?.quitAndInstallUpdate?.()}
                   className="rounded-md bg-teal-700 px-3 py-1 text-[11px] font-semibold text-white hover:bg-teal-800 whitespace-nowrap dark:bg-teal-600 dark:hover:bg-teal-500"
                 >
-                  Restart &amp; Install v{updateReadyVersion}
+                  Restart &amp; Apply Update v{updateReadyVersion}
                 </button>
               )}
               {!effectiveOnline && onChangeConnectionMode && (

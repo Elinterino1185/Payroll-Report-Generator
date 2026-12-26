@@ -4,7 +4,9 @@ import path from 'path';
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 
 const nodeRequire =
-  typeof require === 'function' ? require : createRequire(import.meta.url);
+  typeof require === 'function' && typeof require.resolve === 'function'
+    ? require
+    : createRequire(import.meta.url);
 const DB_FILENAME = 'payroll-reports.db';
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'ascii');
 

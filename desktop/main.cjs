@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, utilityProcess } = require('electron');
+const { app, BrowserWindow, ipcMain, net: electronNet, shell, utilityProcess } = require('electron');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
@@ -282,9 +282,31 @@ async function bootLicensedWorkspace(licenseCheck) {
   onlineMonitorTimer = setInterval(() => {
     void runOnlineCheck();
   }, 5 * 60 * 1000);
+
+  scheduleSilentBuildUpdateCheck();
 }
 
 let updateDownloadedVersion = null;
+let updateBootTimer = null;
+let updatePeriodicTimer = null;
+
+function hasAutoUpdaterConfig() {
+  const updateConfigPath = path.join(process.resourcesPath || '', 'app-update.yml');
+  return Boolean(autoUpdater && app.isPackaged && fs.existsSync(updateConfigPath));
+}
+
+function scheduleSilentBuildUpdateCheck() {
+  if (!hasAutoUpdaterConfig()) return;
+  const triggerQuietCheck = () => {
+    if (isLockedState || updateDownloadedVersion || !hasAutoUpdaterConfig()) return;
+    if (!electronNet.isOnline()) return;
+    autoUpdater.checkForUpdates().catch(() => {});
+  };
+  if (updateBootTimer) clearTimeout(updateBootTimer);
+  updateBootTimer = setTimeout(triggerQuietCheck, 4000);
+  if (updatePeriodicTimer) clearInterval(updatePeriodicTimer);
+  updatePeriodicTimer = setInterval(triggerQuietCheck, 4 * 60 * 60 * 1000);
+}
 
 function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -328,7 +350,7 @@ if (autoUpdater) {
       status: 'downloaded',
       version: nextVersion,
       downloaded: true,
-      message: `Update v${nextVersion} is ready to install. Click Restart & Install Update to apply it now.`,
+      message: `Build update v${nextVersion} downloaded. Click Restart & Apply Build Update to update cleanly without reinstalling.`,
     });
   });
 
@@ -439,7 +461,8 @@ ipcMain.handle('app:check-for-updates', async () => {
 
 ipcMain.handle('app:quit-and-install', () => {
   if (autoUpdater && !isLockedState) {
-    autoUpdater.quitAndInstall();
+    // Silent in-place build update (true) + auto-relaunch after patching (true) — no reinstall wizard or SN prompt
+    autoUpdater.quitAndInstall(true, true);
   }
 });
 
@@ -482,6 +505,8 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => {
+  if (updateBootTimer) clearTimeout(updateBootTimer);
+  if (updatePeriodicTimer) clearInterval(updatePeriodicTimer);
   stopLocalBackend();
 });
 

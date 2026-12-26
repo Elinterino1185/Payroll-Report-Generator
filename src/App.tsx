@@ -2183,9 +2183,9 @@ export default function App() {
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                       <span className="font-semibold">
                         {desktopUpdateNotice.status === 'downloaded'
-                          ? `Update${desktopUpdateNotice.version ? ` v${desktopUpdateNotice.version}` : ''} ready to install`
+                          ? `Build update${desktopUpdateNotice.version ? ` v${desktopUpdateNotice.version}` : ''} ready`
                           : desktopUpdateNotice.status === 'downloading'
-                          ? `Downloading update${desktopUpdateNotice.version ? ` v${desktopUpdateNotice.version}` : ''}${
+                          ? `Downloading build update${desktopUpdateNotice.version ? ` v${desktopUpdateNotice.version}` : ''}${
                               typeof desktopUpdateNotice.percent === 'number'
                                 ? ` (${desktopUpdateNotice.percent}%)`
                                 : ''
@@ -2194,7 +2194,7 @@ export default function App() {
                       </span>
                       <span className="text-[11px] text-teal-800/85 dark:text-teal-200/80">
                         {desktopUpdateNotice.status === 'downloaded'
-                          ? 'Restart now to finish applying the latest desktop version.'
+                          ? 'Restart to apply the updated build directly — no reinstall or reactivation needed.'
                           : desktopUpdateNotice.message}
                       </span>
                     </div>
@@ -2218,7 +2218,7 @@ export default function App() {
                       className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
-                      Restart &amp; Install Update
+                      Restart &amp; Apply Update
                     </button>
                   )}
                   <button

@@ -126,7 +126,7 @@ app.get('/api/app/version', (_req: Request, res: Response) => {
 // ---------------------------------------------------------------------------
 const ADMIN_AUTH_DIR = process.env.APP_DATA_DIR
   ? path.resolve(process.env.APP_DATA_DIR)
-  : path.resolve(__dirname, '.data');
+  : path.resolve(currentDir, '.data');
 const dataEnvFile = path.join(ADMIN_AUTH_DIR, '.env');
 if (dataEnvFile.startsWith(ADMIN_AUTH_DIR + path.sep) && fs.existsSync(dataEnvFile)) {
   dotenv.config({ path: dataEnvFile, override: false });

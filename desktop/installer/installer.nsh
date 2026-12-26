@@ -36,6 +36,26 @@
     Function SerialNumberPageCreate
       !insertmacro MUI_HEADER_TEXT "Single-PC License Verification" "Enter your School Name, School ID, and Serial Number to bind and activate this PC."
 
+      StrCpy $4 ""
+      ${If} $SchoolNameInput == ""
+      ${AndIf} $SchoolIdInput == ""
+      ${AndIf} $SerialInput == ""
+        InitPluginsDir
+        File "/oname=$PLUGINSDIR\verify-serial.ps1" "${PROJECT_DIR}\installer\verify-serial.ps1"
+        nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -NoProfile -NonInteractive -File "$PLUGINSDIR\verify-serial.ps1" -Mode writeSavedIni -OutFile "$PLUGINSDIR\saved.ini"'
+        Pop $1
+        Pop $2
+        ${If} $1 == 0
+          ReadINIStr $SchoolNameInput "$PLUGINSDIR\saved.ini" "Saved" "SchoolName"
+          ReadINIStr $SchoolIdInput "$PLUGINSDIR\saved.ini" "Saved" "SchoolId"
+          ReadINIStr $SerialInput "$PLUGINSDIR\saved.ini" "Saved" "SerialKey"
+          Delete "$PLUGINSDIR\saved.ini"
+          ${If} $SerialInput != ""
+            StrCpy $4 "Existing license on this PC loaded — click Next to confirm without reactivating."
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+
       nsDialogs::Create 1018
       Pop $SerialDialog
       ${If} $SerialDialog == error
@@ -60,10 +80,10 @@
       ${NSD_CreateText} 0 67u 100% 13u "$SerialInput"
       Pop $SerialInputBox
 
-      ${NSD_CreateLabel} 0 85u 100% 24u "Active internet required. Each Serial Number locks to this single PC's hardware and cannot be duplicated on another PC unless reactivated by the software owner."
+      ${NSD_CreateLabel} 0 85u 100% 24u "Active internet required. Locked to this single PC's hardware. Reinstalling on the same PC with the same credentials does not require SN reactivation."
       Pop $0
 
-      ${NSD_CreateLabel} 0 112u 100% 22u ""
+      ${NSD_CreateLabel} 0 112u 100% 22u "$4"
       Pop $SerialStatusLabel
 
       ${NSD_SetFocus} $SchoolNameBox

@@ -67,7 +67,19 @@ function getWindowsHardwareFingerprint() {
   }
   const script = `
 $ErrorActionPreference = 'SilentlyContinue'
-$mg = [string](Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography' -Name 'MachineGuid').MachineGuid
+$mg = ''
+try {
+  $regBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+  $cryptKey = $regBase.OpenSubKey('SOFTWARE\\Microsoft\\Cryptography')
+  if ($null -ne $cryptKey) {
+    $mg = [string]$cryptKey.GetValue('MachineGuid')
+    $cryptKey.Dispose()
+  }
+  $regBase.Dispose()
+} catch {}
+if ([string]::IsNullOrWhiteSpace($mg)) {
+  $mg = [string](Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography' -Name 'MachineGuid').MachineGuid
+}
 $bu = [string](Get-CimInstance -ClassName Win32_ComputerSystemProduct).UUID
 if ([string]::IsNullOrWhiteSpace($bu)) {
   $bu = [string](Get-WmiObject -Class Win32_ComputerSystemProduct).UUID
@@ -410,15 +422,29 @@ async function activateSerialOnThisPc(app, input) {
   }
   if (status === 'used') {
     const existingLocal = readProtectedLicenseBlob(app);
-    const samePc =
-      validateReceiptObject(existingLocal, currentFp) &&
-      String(existingLocal.serial || '').toUpperCase() === sn &&
+    const sameHardwarePc =
+      FP_REGEX.test(docFp) &&
       docFp === currentFp &&
-      Boolean(docToken) &&
-      String(existingLocal.activationToken || '') === docToken;
+      TOKEN_REGEX.test(docToken);
 
-    if (samePc) {
-      return { ok: true, receipt: existingLocal };
+    if (sameHardwarePc) {
+      const preservedAt =
+        validateReceiptObject(existingLocal, currentFp) && existingLocal.activatedAt
+          ? String(existingLocal.activatedAt)
+          : String(fields.usedAt?.timestampValue || '') ||
+            new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+      const receipt = {
+        v: 2,
+        serial: sn,
+        schoolName: storedSchoolName,
+        schoolId: schoolIdUpper,
+        machineFingerprint: currentFp,
+        activationToken: docToken,
+        activatedAt: preservedAt,
+        integrity: computeIntegrityHmac(sn, schoolIdUpper, currentFp, docToken, preservedAt),
+      };
+      saveProtectedLicenseBlob(app, receipt);
+      return { ok: true, receipt };
     }
     const hint = docUsedMachine ? `PC '${docUsedMachine}'` : 'another PC';
     return {
