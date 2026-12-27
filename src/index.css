@@ -310,16 +310,6 @@
     break-inside: avoid;
   }
 
-  .report-zoom-frame,
-  .report-zoom-stage {
-    width: 100% !important;
-    min-width: 0 !important;
-    height: auto !important;
-    transform: none !important;
-    overflow: visible !important;
-    margin: 0 !important;
-  }
-
   .form7-print-sheet {
     border: none !important;
     border-radius: 0 !important;

@@ -5,6 +5,7 @@ import {
   MONTH_NAMES,
   resolvePayrollGroup,
 } from './dtrEngine';
+import { loadDepEdSealDataUrl } from './depedSeal';
 import { isSafeRasterLogoDataUrl } from './logoImage';
 
 type OfficialReportType = 'jhs_form7' | 'shs_form7' | 'jhs_mpwrs' | 'shs_mpwrs';
@@ -1173,7 +1174,8 @@ function appendTransmittalPages(
   group: 'JHS' | 'SHS',
   list: ComputedEmployeeSummary[],
   settings: SchoolSettings,
-  monthLabel: string
+  monthLabel: string,
+  depedSealDataUrl: string | null = null
 ): void {
   const isShs = group === 'SHS';
   doc.addPage([PORTRAIT_W, PORTRAIT_H], 'portrait');
@@ -1184,9 +1186,9 @@ function appendTransmittalPages(
   const colWidths = scaleWidths([5, 14, 27, 14, 17, 21], printableW);
   const xs = colXPositions(colWidths, x0);
 
-  const safeLogo = isSafeRasterLogoDataUrl(settings.schoolLogoDataUrl)
-    ? settings.schoolLogoDataUrl
-    : null;
+  const safeSeal =
+    depedSealDataUrl ||
+    (isSafeRasterLogoDataUrl(settings.schoolLogoDataUrl) ? settings.schoolLogoDataUrl : null);
 
   const districtValue = (settings.districtName || '').trim();
   const divisionLine = (settings.divisionHeaderLine || '').trim();
@@ -1199,13 +1201,14 @@ function appendTransmittalPages(
   ).trim();
 
   let y = MARGIN_PT;
-  if (safeLogo) {
+  if (safeSeal) {
     try {
-      const formatMatch = safeLogo.match(/^data:image\/(png|jpeg|webp);base64,/);
+      const formatMatch = safeSeal.match(/^data:image\/(png|jpeg|jpg|webp);base64,/i);
+      const ext = formatMatch?.[1]?.toLowerCase();
       const imgFmt =
-        formatMatch?.[1] === 'jpeg' ? 'JPEG' : formatMatch?.[1] === 'webp' ? 'WEBP' : 'PNG';
-      const logoSize = 44;
-      doc.addImage(safeLogo, imgFmt, x0 + (printableW - logoSize) / 2, y, logoSize, logoSize);
+        ext === 'jpeg' || ext === 'jpg' ? 'JPEG' : ext === 'webp' ? 'WEBP' : 'PNG';
+      const logoSize = 46;
+      doc.addImage(safeSeal, imgFmt, x0 + (printableW - logoSize) / 2, y, logoSize, logoSize);
       y += logoSize + 4;
     } catch {
       y += 4;
@@ -1476,7 +1479,8 @@ export function buildAllReportsPdfDoc(
   settings: SchoolSettings,
   month: number,
   year: number,
-  hideNoneRowsForMpwrs = false
+  hideNoneRowsForMpwrs = false,
+  depedSealDataUrl: string | null = null
 ): jsPDF {
   const monthLabel = `${MONTH_NAMES[month - 1]} ${year}`;
   const doc = new jsPDF({
@@ -1508,20 +1512,28 @@ export function buildAllReportsPdfDoc(
   appendOfficialReportPages(doc, false, 'shs_form7', shsList, settings, monthLabel);
   appendOfficialReportPages(doc, false, 'jhs_mpwrs', filterMpwrs(jhsList), settings, monthLabel);
   appendOfficialReportPages(doc, false, 'shs_mpwrs', filterMpwrs(shsList), settings, monthLabel);
-  appendTransmittalPages(doc, 'JHS', jhsList, settings, monthLabel);
-  appendTransmittalPages(doc, 'SHS', shsList, settings, monthLabel);
+  appendTransmittalPages(doc, 'JHS', jhsList, settings, monthLabel, depedSealDataUrl);
+  appendTransmittalPages(doc, 'SHS', shsList, settings, monthLabel, depedSealDataUrl);
 
   return doc;
 }
 
-export function exportAllReportsPdf(
+export async function exportAllReportsPdf(
   summaries: ComputedEmployeeSummary[],
   settings: SchoolSettings,
   month: number,
   year: number,
   hideNoneRowsForMpwrs = false
-): number {
-  const doc = buildAllReportsPdfDoc(summaries, settings, month, year, hideNoneRowsForMpwrs);
+): Promise<number> {
+  const depedSealDataUrl = await loadDepEdSealDataUrl();
+  const doc = buildAllReportsPdfDoc(
+    summaries,
+    settings,
+    month,
+    year,
+    hideNoneRowsForMpwrs,
+    depedSealDataUrl
+  );
   const safeMonth = `${MONTH_NAMES[month - 1]}_${year}`;
   doc.save(`All_Reports_${safeMonth}.pdf`);
   return doc.getNumberOfPages();

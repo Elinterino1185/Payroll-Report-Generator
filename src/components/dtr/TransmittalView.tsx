@@ -1,5 +1,3 @@
-import { useEffect, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { Download, Printer } from 'lucide-react';
 import { ComputedEmployeeSummary, SchoolSettings } from '../../types/dtr';
 import {
@@ -7,8 +5,7 @@ import {
   MONTH_NAMES,
   resolvePayrollGroup,
 } from '../../utils/dtrEngine';
-import { isSafeRasterLogoDataUrl } from '../../utils/logoImage';
-import { ReportZoomViewport } from './ReportZoomViewport';
+import { DEPED_SEAL_SRC } from '../../utils/depedSeal';
 
 export type TransmittalGroup = 'JHS' | 'SHS';
 
@@ -55,29 +52,11 @@ export function TransmittalView({
   onExportBothTransmittals,
   onExportWorkbook,
 }: TransmittalViewProps) {
-  const [isPrinting, setIsPrinting] = useState(false);
-
-  useEffect(() => {
-    const handleBeforePrint = () => setIsPrinting(true);
-    const handleAfterPrint = () => setIsPrinting(false);
-    window.addEventListener('beforeprint', handleBeforePrint);
-    window.addEventListener('afterprint', handleAfterPrint);
-    return () => {
-      window.removeEventListener('beforeprint', handleBeforePrint);
-      window.removeEventListener('afterprint', handleAfterPrint);
-    };
-  }, []);
-
   const handlePrintPdf = () => {
-    flushSync(() => setIsPrinting(true));
     window.print();
-    setIsPrinting(false);
   };
 
   const isShs = group === 'SHS';
-  const safeLogo = isSafeRasterLogoDataUrl(settings.schoolLogoDataUrl)
-    ? settings.schoolLogoDataUrl
-    : null;
 
   const monthLabel = `${MONTH_NAMES[month - 1]} ${year}`;
   const districtValue = (settings.districtName || '').trim();
@@ -155,21 +134,15 @@ export function TransmittalView({
         </div>
       </div>
 
-      {/* Printable 8" x 13" Portrait Folio Sheet (0.2" margins all sides — fit to screen & zoomable) */}
-      <ReportZoomViewport
-        disabled={isPrinting}
-        paperMaxWidth={820}
-        paperClassName="transmittal-print-sheet overflow-hidden rounded-xl border border-[var(--app-border)] bg-white p-5 text-black shadow-sm sm:p-8"
-      >
+      {/* Printable 8" x 13" Portrait Folio Sheet (0.2" margins all sides) */}
+      <div className="transmittal-print-sheet mx-auto max-w-[820px] overflow-x-auto rounded-xl border border-[var(--app-border)] bg-white p-5 text-black shadow-sm sm:p-8">
         {/* DepEd Official Filipino Letterhead */}
         <div className="text-center text-black">
-          {safeLogo && (
-            <img
-              src={safeLogo}
-              alt={`${settings.schoolName} logo`}
-              className="mx-auto mb-1.5 h-12 w-12 object-contain"
-            />
-          )}
+          <img
+            src={DEPED_SEAL_SRC}
+            alt="Department of Education Seal"
+            className="mx-auto mb-1.5 h-14 w-14 object-contain"
+          />
           <div className="font-serif text-[11px] leading-tight">
             Republika ng Pilipinas
           </div>
@@ -324,7 +297,7 @@ export function TransmittalView({
             </div>
           </div>
         </div>
-      </ReportZoomViewport>
+      </div>
     </div>
   );
 }

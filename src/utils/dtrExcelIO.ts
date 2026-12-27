@@ -23,6 +23,7 @@ import {
   resolvePayrollGroup,
   resolveScheduleType,
 } from './dtrEngine';
+import { loadDepEdSealDataUrl } from './depedSeal';
 import { isSafeRasterLogoDataUrl } from './logoImage';
 
 /**
@@ -539,8 +540,8 @@ function buildOfficialReportWorksheet(
   applyFolioLandscapeSetup(ws, fitSinglePage);
 
   const colWidths = hasNoCol
-    ? [5, 11, 25, 18, 6.5, 13, 10, 4.8, 25, 10, 18, 17, 13, 18]
-    : [11, 26, 18, 6.5, 13, 10, 4.8, 25, 10, 18, 17, 13, 18];
+    ? [5, 11, 25, 19.5, 6.5, 13.5, 10, 4.8, 25, 10, 18, 17, 13, 18]
+    : [11, 26, 19.5, 6.5, 13.5, 10, 4.8, 25, 10, 18, 17, 13, 18];
   ws.columns = colWidths.map((width) => ({ width }));
 
   // Title / Header block (matching reference image_355d4af0.png)
@@ -561,14 +562,14 @@ function buildOfficialReportWorksheet(
       ws.getRow(r).height = 14;
     });
 
-    // Row 5: "For the Month of"  |  underlined bold Month Year
+    // Row 5: "For the Month of"  |  underlined bold Month Year centered symmetrically
     ws.mergeCells(5, 1, 5, 3);
     const forMonthCell = ws.getCell(5, 1);
     forMonthCell.value = 'For the Month of';
     forMonthCell.font = { name: REPORT_FONT, size: 9, bold: true, color: { argb: BLACK_ARGB } };
     forMonthCell.alignment = { horizontal: 'left', vertical: 'middle' };
 
-    ws.mergeCells(5, 4, 5, totalCols - 2);
+    ws.mergeCells(5, 4, 5, totalCols - 3);
     const monthCell = ws.getCell(5, 4);
     monthCell.value = monthLabel;
     monthCell.font = { name: REPORT_FONT, size: 11.5, bold: true, underline: true, color: { argb: BLACK_ARGB } };
@@ -582,8 +583,8 @@ function buildOfficialReportWorksheet(
     const stationLabelCol = hasNoCol ? 2 : 1;
     const stationLbl = ws.getCell(7, stationLabelCol);
     stationLbl.value = isJhs ? 'Station Code:' : 'Station:';
-    stationLbl.font = { name: REPORT_FONT, size: 9, bold: true, underline: true, color: { argb: HEADER_BLUE_ARGB } };
-    stationLbl.alignment = { horizontal: 'center', vertical: 'middle' };
+    stationLbl.font = { name: REPORT_FONT, size: 9, bold: false, underline: true, color: { argb: HEADER_BLUE_ARGB } };
+    stationLbl.alignment = { horizontal: 'right', vertical: 'middle' };
 
     ws.mergeCells(7, stationLabelCol + 1, 7, totalCols);
     const stationVal = ws.getCell(7, stationLabelCol + 1);
@@ -591,27 +592,57 @@ function buildOfficialReportWorksheet(
       ? `${settings.stationCode}   ${settings.schoolName}`
       : `${settings.schoolName} - SENIOR HIGH SCHOOL`;
     stationVal.font = { name: REPORT_FONT, size: 9.5, bold: true, color: { argb: BLACK_ARGB } };
-    stationVal.alignment = { horizontal: 'left', vertical: 'middle' };
+    stationVal.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
     ws.getRow(7).height = 15;
   } else {
+    const MPWRS_RED_ARGB = 'FFB91C1C';
     ws.mergeCells(1, 1, 1, totalCols);
-    ws.getCell(1, 1).value = 'DEPARTMENT OF EDUCATION (DepEd)';
-    ws.getCell(1, 1).font = { name: REPORT_FONT, size: 9.5, bold: true, color: { argb: BLACK_ARGB } };
+    const mpRow1 = ws.getCell(1, 1);
+    mpRow1.value = 'DEPARTMENT OF EDUCATION (DepEd)';
+    mpRow1.font = { name: REPORT_FONT, size: 9.5, bold: true, color: { argb: BLACK_ARGB } };
+    mpRow1.alignment = { horizontal: 'left', vertical: 'middle' };
     ws.getRow(1).height = 14;
 
     ws.mergeCells(2, 1, 2, totalCols);
-    ws.getCell(2, 1).value = settings.regionDivision;
-    ws.getCell(2, 1).font = { name: REPORT_FONT, size: 9.5, bold: true, color: { argb: BLACK_ARGB } };
+    const mpRow2 = ws.getCell(2, 1);
+    mpRow2.value = settings.regionDivision;
+    mpRow2.font = { name: REPORT_FONT, size: 9.5, bold: false, color: { argb: BLACK_ARGB } };
+    mpRow2.alignment = { horizontal: 'left', vertical: 'middle' };
     ws.getRow(2).height = 14;
 
     ws.mergeCells(3, 1, 3, totalCols);
-    ws.getCell(3, 1).value = 'Implementation of Programs for Basic Education - MONTHLY PAYROLL WORKSHEET AND REPORT OF SERVICE (MPWRS) SUMMARY';
-    ws.getCell(3, 1).font = { name: REPORT_FONT, size: 9, bold: true, color: { argb: BLACK_ARGB } };
-    ws.getRow(3).height = 14;
+    const mpRow3 = ws.getCell(3, 1);
+    mpRow3.value = {
+      richText: [
+        {
+          text: 'Implementation of Programs for Basic Education - ',
+          font: { name: REPORT_FONT, size: 9, bold: true, color: { argb: BLACK_ARGB } },
+        },
+        {
+          text: 'MONTHLY PAYROLL WORKSHEET AND REPORT OF SERVICE (MPWRS) SUMMARY',
+          font: { name: REPORT_FONT, size: 9, bold: true, color: { argb: MPWRS_RED_ARGB } },
+        },
+      ],
+    };
+    mpRow3.alignment = { horizontal: 'left', vertical: 'middle' };
+    ws.getRow(3).height = 15;
 
     ws.mergeCells(4, 1, 4, 8);
-    ws.getCell(4, 1).value = `For the MONTH/YEAR OF: ${monthLabel}`;
-    ws.getCell(4, 1).font = { name: REPORT_FONT, size: 9, bold: true, color: { argb: BLACK_ARGB } };
+    const mpMonthCell = ws.getCell(4, 1);
+    mpMonthCell.value = {
+      richText: [
+        {
+          text: 'For the MONTH/YEAR OF: ',
+          font: { name: REPORT_FONT, size: 9, bold: false, color: { argb: BLACK_ARGB } },
+        },
+        {
+          text: monthLabel,
+          font: { name: REPORT_FONT, size: 9, bold: true, color: { argb: BLACK_ARGB } },
+        },
+      ],
+    };
+    mpMonthCell.alignment = { horizontal: 'left', vertical: 'middle' };
+
     const stationBase = (
       (settings.transmittalSchoolLabel || '')
         .replace(/\s+(NHS|SHS|ES|IS)\b.*$/i, '')
@@ -622,15 +653,37 @@ function buildOfficialReportWorksheet(
       settings.schoolName
     ).toUpperCase();
     ws.mergeCells(4, 9, 4, totalCols);
-    ws.getCell(4, 9).value = `STATION: ${isJhs ? stationBase : `${stationBase} - SHS`}`;
-    ws.getCell(4, 9).font = { name: REPORT_FONT, size: 9, bold: true, color: { argb: BLACK_ARGB } };
-    ws.getCell(4, 9).alignment = { horizontal: 'right', vertical: 'middle' };
+    const mpStationCell = ws.getCell(4, 9);
+    mpStationCell.value = {
+      richText: [
+        {
+          text: 'STATION: ',
+          font: { name: REPORT_FONT, size: 9, bold: false, color: { argb: BLACK_ARGB } },
+        },
+        {
+          text: isJhs ? stationBase : `${stationBase} - SHS`,
+          font: { name: REPORT_FONT, size: 9, bold: true, color: { argb: BLACK_ARGB } },
+        },
+      ],
+    };
+    mpStationCell.alignment = { horizontal: 'right', vertical: 'middle' };
     ws.getRow(4).height = 15;
 
     ws.mergeCells(5, 9, 5, totalCols);
-    ws.getCell(5, 9).value = `Station CODE: ${settings.stationCode}`;
-    ws.getCell(5, 9).font = { name: REPORT_FONT, size: 9, bold: true, color: { argb: 'FFB91C1C' } };
-    ws.getCell(5, 9).alignment = { horizontal: 'right', vertical: 'middle' };
+    const mpCodeCell = ws.getCell(5, 9);
+    mpCodeCell.value = {
+      richText: [
+        {
+          text: 'Station CODE: ',
+          font: { name: REPORT_FONT, size: 9, bold: false, color: { argb: BLACK_ARGB } },
+        },
+        {
+          text: settings.stationCode,
+          font: { name: REPORT_FONT, size: 9, bold: true, color: { argb: MPWRS_RED_ARGB } },
+        },
+      ],
+    };
+    mpCodeCell.alignment = { horizontal: 'right', vertical: 'middle' };
     ws.getRow(5).height = 14;
 
     ws.getRow(6).height = 6;
@@ -651,15 +704,16 @@ function buildOfficialReportWorksheet(
       ];
 
   const hdrRow = ws.getRow(headerRowIdx);
-  hdrRow.height = 30;
+  hdrRow.height = 34;
+  ws.mergeCells(headerRowIdx, splitColStart, headerRowIdx, splitColEnd);
   colHeaders.forEach((label, idx) => {
     const c = idx + 1;
+    if (c === splitColEnd) return;
     const cell = ws.getCell(headerRowIdx, c);
     cell.value = label;
     cell.font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: HEADER_BLUE_ARGB } };
     cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
   });
-  ws.mergeCells(headerRowIdx, splitColStart, headerRowIdx, splitColEnd);
 
   // Data rows (2 stacked rows per employee for A and T/U)
   const dataStartRow = headerRowIdx + 1;
@@ -671,6 +725,11 @@ function buildOfficialReportWorksheet(
     // stay ready for future roster uploads with signatories directly underneath.
     const emptyRow = dataStartRow;
     ws.getRow(emptyRow).height = 24;
+    for (let c = 1; c <= totalCols; c++) {
+      const cell = ws.getCell(emptyRow, c);
+      cell.font = { name: REPORT_FONT, size: 8.5, color: { argb: BLACK_ARGB } };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    }
     lastDataRow = emptyRow;
   } else {
     list.forEach((s, idx) => {
@@ -748,19 +807,30 @@ function buildOfficialReportWorksheet(
         ws.mergeCells(r0, c, r1, c);
       }
 
-      // Style all cells in the employee's 2-row block
+      // Style master cells in the employee's 2-row block (skip merged slave columns so ExcelJS preserves master styles)
       const base = hasNoCol ? 1 : 0;
+      const hasDeduction = !statusNote && /with\s+deduction/i.test(s.form7DeductionsText);
       for (let c = 1; c <= totalCols; c++) {
+        if (
+          statusNote?.mergeSpan === 'cause_div_ded' &&
+          (c === divColIdx || c === dedColIdx)
+        ) {
+          continue;
+        }
+        if (statusNote && statusNote.mergeSpan !== 'cause_div_ded' && c === dedColIdx) {
+          continue;
+        }
+
         const cellTop = ws.getCell(r0, c);
         const isEmpName = c === base + 2;
         const isSalary = c === base + 5 || c === base + 6;
         const isSplitLabel = c === splitColStart;
-        const isSplitDate = c === splitColEnd;
+        const isDedCell = c === dedColIdx && hasDeduction;
 
         cellTop.font = {
           name: REPORT_FONT,
-          size: isSplitDate ? 8.5 : 8.5,
-          bold: isEmpName,
+          size: 8.5,
+          bold: isEmpName || isDedCell,
           italic: isSplitLabel,
           color: { argb: BLACK_ARGB },
         };
@@ -914,8 +984,12 @@ function buildOfficialReportWorksheet(
 
     ws.mergeCells(boxTop + 2, 1, boxTop + 3, leftEndCol);
     const leftSig = ws.getCell(boxTop + 2, 1);
-    leftSig.value = `${settings.certifiedByName}      Date: _______________\n${settings.certifiedByTitle}`;
-    leftSig.font = { name: REPORT_FONT, size: 8, bold: true, color: { argb: BLACK_ARGB } };
+    leftSig.value = {
+      richText: [
+        { text: settings.certifiedByName, font: { name: REPORT_FONT, size: 8, bold: true, color: { argb: BLACK_ARGB } } },
+        { text: `      Date: _______________\n${settings.certifiedByTitle}`, font: { name: REPORT_FONT, size: 8, bold: false, color: { argb: BLACK_ARGB } } },
+      ],
+    };
     leftSig.alignment = { horizontal: 'center', vertical: 'bottom', wrapText: true };
 
     // Top-right box (HRMO certification)
@@ -934,8 +1008,13 @@ function buildOfficialReportWorksheet(
 
     ws.mergeCells(boxTop + 1, rightStartCol, boxTop + 1, totalCols);
     const hrmoSig = ws.getCell(boxTop + 1, rightStartCol);
-    hrmoSig.value = `Date: ________          ${settings.hrmoName || '______________________'}\n                                   ${settings.hrmoTitle || ''}`;
-    hrmoSig.font = { name: REPORT_FONT, size: 7.5, bold: true, color: { argb: BLACK_ARGB } };
+    hrmoSig.value = {
+      richText: [
+        { text: 'Date: ________          ', font: { name: REPORT_FONT, size: 7.5, bold: false, color: { argb: BLACK_ARGB } } },
+        { text: settings.hrmoName || '______________________', font: { name: REPORT_FONT, size: 7.5, bold: true, color: { argb: BLACK_ARGB } } },
+        { text: `\n                                   ${settings.hrmoTitle || ''}`, font: { name: REPORT_FONT, size: 7.5, bold: false, color: { argb: BLACK_ARGB } } },
+      ],
+    };
     hrmoSig.alignment = { horizontal: 'center', vertical: 'bottom', wrapText: true };
 
     // Bottom-right box (ASDS approval)
@@ -947,8 +1026,12 @@ function buildOfficialReportWorksheet(
 
     ws.mergeCells(boxTop + 3, rightStartCol, boxTop + 3, totalCols);
     const apprSig = ws.getCell(boxTop + 3, rightStartCol);
-    apprSig.value = `${settings.approvedByName}        Date: ________\n${settings.approvedByTitle}`;
-    apprSig.font = { name: REPORT_FONT, size: 7.5, bold: true, color: { argb: BLACK_ARGB } };
+    apprSig.value = {
+      richText: [
+        { text: settings.approvedByName, font: { name: REPORT_FONT, size: 7.5, bold: true, color: { argb: BLACK_ARGB } } },
+        { text: `        Date: ________\n${settings.approvedByTitle}`, font: { name: REPORT_FONT, size: 7.5, bold: false, color: { argb: BLACK_ARGB } } },
+      ],
+    };
     apprSig.alignment = { horizontal: 'center', vertical: 'bottom', wrapText: true };
 
     ws.getRow(boxTop).height = 66;
@@ -995,19 +1078,25 @@ function buildOfficialReportWorksheet(
   const col1End = hasNoCol ? 4 : 3;
   const col2Start = col1End + 2;
   const col2End = hasNoCol ? 9 : 8;
-  const col3Start = col2End + 1;
+  const col3Start = col2End + 2;
 
   ws.mergeCells(sigStart, 1, sigStart, col1End);
-  ws.getCell(sigStart, 1).value = 'Prepared by:';
-  ws.getCell(sigStart, 1).font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: BLACK_ARGB } };
+  const prepHdr = ws.getCell(sigStart, 1);
+  prepHdr.value = 'Prepared by:';
+  prepHdr.font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: BLACK_ARGB } };
+  prepHdr.alignment = { horizontal: 'left', vertical: 'middle' };
 
   ws.mergeCells(sigStart, col2Start, sigStart, col2End);
-  ws.getCell(sigStart, col2Start).value = 'CERTIFIED TRUE AND CORRECT:';
-  ws.getCell(sigStart, col2Start).font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: BLACK_ARGB } };
+  const certHdr = ws.getCell(sigStart, col2Start);
+  certHdr.value = 'CERTIFIED TRUE AND CORRECT:';
+  certHdr.font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: BLACK_ARGB } };
+  certHdr.alignment = { horizontal: 'left', vertical: 'middle' };
 
   ws.mergeCells(sigStart, col3Start, sigStart, totalCols);
-  ws.getCell(sigStart, col3Start).value = 'APPROVED BY:';
-  ws.getCell(sigStart, col3Start).font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: BLACK_ARGB } };
+  const apprLabelHdr = ws.getCell(sigStart, col3Start);
+  apprLabelHdr.value = 'APPROVED BY:';
+  apprLabelHdr.font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: BLACK_ARGB } };
+  apprLabelHdr.alignment = { horizontal: 'left', vertical: 'middle' };
   ws.getRow(sigStart).height = 14;
 
   const certRow = sigStart + 1;
@@ -1024,7 +1113,7 @@ function buildOfficialReportWorksheet(
     'I hereby certify that foregoing information is the true, correct and complete records of absences, undertimes, separation from service, transfers, etc., based on the review vis-à-vis, the corresponding MPWRS.';
   apprText.font = { name: REPORT_FONT, size: 7.5, color: { argb: BLACK_ARGB } };
   apprText.alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
-  ws.getRow(certRow).height = 54;
+  ws.getRow(certRow).height = 66;
 
   // Signature whitespace
   ws.getRow(certRow + 1).height = 24;
@@ -1118,7 +1207,8 @@ function buildTransmittalWorksheet(
   group: 'JHS' | 'SHS',
   list: ComputedEmployeeSummary[],
   settings: SchoolSettings,
-  monthLabel: string
+  monthLabel: string,
+  depedSealDataUrl: string | null = null
 ): void {
   const isShs = group === 'SHS';
   const totalCols = 6;
@@ -1129,23 +1219,24 @@ function buildTransmittalWorksheet(
   // 8" x 13" portrait folio with 0.2" margins on all sides
   applyFolioPortraitSetup(ws);
 
-  const colWidths = [5, 14, 27, 14, 17, 21];
+  const colWidths = [5, 16, 27, 13.5, 17, 19.5];
   ws.columns = colWidths.map((width) => ({ width }));
 
-  const safeLogo = isSafeRasterLogoDataUrl(settings.schoolLogoDataUrl)
-    ? settings.schoolLogoDataUrl
-    : null;
-  const logoMatch = safeLogo?.match(/^data:image\/(png|jpeg);base64,(.+)$/);
+  const sealDataUrl =
+    depedSealDataUrl ||
+    (isSafeRasterLogoDataUrl(settings.schoolLogoDataUrl) ? settings.schoolLogoDataUrl : null);
+  const sealMatch = sealDataUrl?.match(/^data:image\/(png|jpeg|jpg);base64,(.+)$/i);
 
-  ws.getRow(1).height = logoMatch ? 42 : 10;
-  if (logoMatch) {
+  ws.getRow(1).height = sealMatch ? 44 : 10;
+  if (sealMatch) {
+    const ext = sealMatch[1].toLowerCase() === 'png' ? 'png' : 'jpeg';
     const imgId = wb.addImage({
-      base64: safeLogo!,
-      extension: logoMatch[1] === 'jpeg' ? 'jpeg' : 'png',
+      base64: sealDataUrl!,
+      extension: ext,
     });
     ws.addImage(imgId, {
-      tl: { col: 2.55, row: 0.1 },
-      ext: { width: 46, height: 46 },
+      tl: { col: 2.6, row: 0.06 },
+      ext: { width: 48, height: 48 },
     });
   }
 
@@ -1204,17 +1295,25 @@ function buildTransmittalWorksheet(
 
   // District & Month/Period Covered
   ws.mergeCells(9, 1, 9, 2);
-  ws.getCell(9, 1).value = 'District:';
-  ws.getCell(9, 1).font = { name: TRANSMITTAL_FONT, size: 10, color: { argb: BLACK_ARGB } };
-  ws.getCell(9, 3).value = districtValue;
-  ws.getCell(9, 3).font = { name: TRANSMITTAL_FONT, size: 10, bold: true, color: { argb: BLACK_ARGB } };
+  const distLbl = ws.getCell(9, 1);
+  distLbl.value = 'District:';
+  distLbl.font = { name: TRANSMITTAL_FONT, size: 10, color: { argb: BLACK_ARGB } };
+  distLbl.alignment = { horizontal: 'left', vertical: 'middle' };
+  const distVal = ws.getCell(9, 3);
+  distVal.value = districtValue;
+  distVal.font = { name: TRANSMITTAL_FONT, size: 10, bold: true, color: { argb: BLACK_ARGB } };
+  distVal.alignment = { horizontal: 'left', vertical: 'middle' };
   ws.getRow(9).height = 15;
 
   ws.mergeCells(10, 1, 10, 2);
-  ws.getCell(10, 1).value = 'Month/Period Covered:';
-  ws.getCell(10, 1).font = { name: TRANSMITTAL_FONT, size: 10, color: { argb: BLACK_ARGB } };
-  ws.getCell(10, 3).value = monthLabel;
-  ws.getCell(10, 3).font = { name: TRANSMITTAL_FONT, size: 10, bold: true, color: { argb: BLACK_ARGB } };
+  const perLbl = ws.getCell(10, 1);
+  perLbl.value = 'Month/Period Covered:';
+  perLbl.font = { name: TRANSMITTAL_FONT, size: 10, color: { argb: BLACK_ARGB } };
+  perLbl.alignment = { horizontal: 'left', vertical: 'middle' };
+  const perVal = ws.getCell(10, 3);
+  perVal.value = monthLabel;
+  perVal.font = { name: TRANSMITTAL_FONT, size: 10, bold: true, color: { argb: BLACK_ARGB } };
+  perVal.alignment = { horizontal: 'left', vertical: 'middle' };
   ws.getRow(10).height = 15;
 
   ws.getRow(11).height = 6;
@@ -1243,6 +1342,11 @@ function buildTransmittalWorksheet(
 
   if (list.length === 0) {
     ws.getRow(dataStartRow).height = 24;
+    for (let c = 1; c <= totalCols; c++) {
+      const cell = ws.getCell(dataStartRow, c);
+      cell.font = { name: TRANSMITTAL_FONT, size: 9.5, color: { argb: BLACK_ARGB } };
+      cell.alignment = { horizontal: c === 3 ? 'left' : 'center', vertical: 'middle', wrapText: true };
+    }
     lastTableRow = dataStartRow;
   } else {
     list.forEach((s, idx) => {
@@ -1295,7 +1399,7 @@ function buildTransmittalWorksheet(
   ws.getCell(box1Top + 1, 1).value =
     'I hereby certify that the foregoing information is the true, correct, and complete record of absences, undertime, separation from the service, transfers, and other personnel actions, if any, incurred by the above-listed personnel, based on and taken from the entries in the accompanying Monthly Payroll Worksheet and Report of Service.';
   ws.getCell(box1Top + 1, 1).font = { name: TRANSMITTAL_FONT, size: 9.5, color: { argb: BLACK_ARGB } };
-  ws.getCell(box1Top + 1, 1).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+  ws.getCell(box1Top + 1, 1).alignment = { horizontal: 'justify', vertical: 'middle', wrapText: true };
   ws.getRow(box1Top + 1).height = 42;
 
   ws.mergeCells(box1Top + 2, 1, box1Top + 2, totalCols);
@@ -1333,7 +1437,7 @@ function buildTransmittalWorksheet(
   ws.getCell(box2Top + 1, 1).value =
     'I hereby certify that the foregoing information is the true, correct, and complete record of absences, undertime, separation from the service, transfers, and other personnel actions, if any, based on the above-listed personnel review conducted vis-a-vis the corresponding Monthly Payroll Worksheet and Report of Service (MPWRS).';
   ws.getCell(box2Top + 1, 1).font = { name: TRANSMITTAL_FONT, size: 9.5, color: { argb: BLACK_ARGB } };
-  ws.getCell(box2Top + 1, 1).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+  ws.getCell(box2Top + 1, 1).alignment = { horizontal: 'justify', vertical: 'middle', wrapText: true };
   ws.getRow(box2Top + 1).height = 42;
 
   ws.mergeCells(box2Top + 2, 1, box2Top + 2, totalCols);
@@ -1373,6 +1477,7 @@ export function exportDepEdWorkbook(
   year: number
 ): void {
   void (async () => {
+    const depedSealDataUrl = await loadDepEdSealDataUrl();
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Payroll Reports Generator';
     wb.created = new Date();
@@ -1385,9 +1490,15 @@ export function exportDepEdWorkbook(
       { width: 28 }, { width: 10 }, { width: 14 }, { width: 16 },
       { width: 18 }, { width: 16 }, { width: 24 }, { width: 24 },
     ];
-    wsDash.addRow([settings.schoolName.toUpperCase()]).font = { name: REPORT_FONT, size: 12, bold: true };
-    wsDash.addRow(['MONTHLY INDIVIDUAL WORK ATTENDANCE REPORT']).font = { name: REPORT_FONT, size: 10, bold: true };
-    wsDash.addRow([settings.regionDivision, `Station Code: ${settings.stationCode}`, `Month: ${monthLabel}`]).font = { name: REPORT_FONT, size: 9 };
+    const dashTitleRow = wsDash.addRow([settings.schoolName.toUpperCase()]);
+    dashTitleRow.font = { name: REPORT_FONT, size: 12, bold: true, color: { argb: BLACK_ARGB } };
+    dashTitleRow.alignment = { horizontal: 'left', vertical: 'middle' };
+    const dashSubRow = wsDash.addRow(['MONTHLY INDIVIDUAL WORK ATTENDANCE REPORT']);
+    dashSubRow.font = { name: REPORT_FONT, size: 10, bold: true, color: { argb: BLACK_ARGB } };
+    dashSubRow.alignment = { horizontal: 'left', vertical: 'middle' };
+    const dashMetaRow = wsDash.addRow([settings.regionDivision, `Station Code: ${settings.stationCode}`, `Month: ${monthLabel}`]);
+    dashMetaRow.font = { name: REPORT_FONT, size: 9, color: { argb: BLACK_ARGB } };
+    dashMetaRow.alignment = { horizontal: 'left', vertical: 'middle' };
     wsDash.addRow([]);
     const totalDedMins = summaries.reduce((s, r) => s + r.totalDedMins, 0);
     const metricStart = 5;
@@ -1403,12 +1514,15 @@ export function exportDepEdWorkbook(
     ].forEach((row, i) => {
       const added = wsDash.addRow(row);
       added.font = { name: REPORT_FONT, size: 9, bold: i === 0, color: { argb: i === 0 ? HEADER_BLUE_ARGB : BLACK_ARGB } };
+      added.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
+      added.getCell(2).alignment = { horizontal: i === 0 ? 'center' : 'right', vertical: 'middle' };
     });
     applyThinGridBorders(wsDash, metricStart, metricStart + 7, 1, 2);
     wsDash.addRow([]);
     const dashHdrRow = wsDash.addRow([
       'Employee Name', 'Dept', 'Emp No.', 'Monthly Salary', 'Dy/Hr/Mi', 'Est. Deduction', 'Cause', 'Remarks',
     ]);
+    dashHdrRow.height = 22;
     dashHdrRow.font = { name: REPORT_FONT, size: 9, bold: true, color: { argb: HEADER_BLUE_ARGB } };
     dashHdrRow.alignment = { horizontal: 'center', vertical: 'middle' };
     const dashTableStart = dashHdrRow.number;
@@ -1423,9 +1537,18 @@ export function exportDepEdWorkbook(
         s.reasonText,
         s.remarksText,
       ]);
-      row.font = { name: REPORT_FONT, size: 9 };
+      row.font = { name: REPORT_FONT, size: 9, color: { argb: BLACK_ARGB } };
+      row.getCell(1).font = { name: REPORT_FONT, size: 9, bold: true, color: { argb: BLACK_ARGB } };
+      row.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
+      row.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
+      row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
+      row.getCell(4).alignment = { horizontal: 'right', vertical: 'middle' };
       row.getCell(4).numFmt = '#,##0.00';
+      row.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
+      row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
       row.getCell(6).numFmt = '#,##0.00';
+      row.getCell(7).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      row.getCell(8).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     });
     applyThinGridBorders(wsDash, dashTableStart, wsDash.rowCount, 1, 8);
 
@@ -1520,8 +1643,14 @@ export function exportDepEdWorkbook(
           d.schedule ? (isFlex && d.effectiveRequiredOut ? formatTime12h(d.effectiveRequiredOut) : formatTime12h(d.schedule.pmOut)) : '',
           d.note || (d.status === 'full_present' ? 'Matches schedule' : ''),
         ]);
-        row.font = { name: REPORT_FONT, size: 8.5 };
-        row.alignment = { vertical: 'middle' };
+        row.font = { name: REPORT_FONT, size: 8.5, color: { argb: BLACK_ARGB } };
+        for (let c = 1; c <= 12; c++) {
+          row.getCell(c).alignment = {
+            horizontal: c === 12 ? 'left' : 'center',
+            vertical: 'middle',
+            wrapText: c === 12,
+          };
+        }
       });
       applyThinGridBorders(wsEmp, 4, wsEmp.rowCount, 1, 12);
     }
@@ -1538,8 +1667,8 @@ export function exportDepEdWorkbook(
     buildOfficialReportWorksheet(wb, 'SHS Payroll', 'shs_form7', shsList, settings, monthLabel);
     buildOfficialReportWorksheet(wb, 'JHS-MPWRS', 'jhs_mpwrs', jhsList, settings, monthLabel);
     buildOfficialReportWorksheet(wb, 'SHS-MPWRS', 'shs_mpwrs', shsList, settings, monthLabel);
-    buildTransmittalWorksheet(wb, 'JHS TRANSMITTAL', 'JHS', jhsList, settings, monthLabel);
-    buildTransmittalWorksheet(wb, 'SHS TRANSMITTAL', 'SHS', shsList, settings, monthLabel);
+    buildTransmittalWorksheet(wb, 'JHS TRANSMITTAL', 'JHS', jhsList, settings, monthLabel, depedSealDataUrl);
+    buildTransmittalWorksheet(wb, 'SHS TRANSMITTAL', 'SHS', shsList, settings, monthLabel, depedSealDataUrl);
 
     const safeMonth = `${MONTH_NAMES[month - 1]}_${year}`;
     const buffer = await wb.xlsx.writeBuffer();
@@ -1651,6 +1780,7 @@ export function exportAllReportsExcel(
   hideNoneRowsForMpwrs = false
 ): void {
   void (async () => {
+    const depedSealDataUrl = await loadDepEdSealDataUrl();
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Payroll Reports Generator';
     wb.created = new Date();
@@ -1678,8 +1808,8 @@ export function exportAllReportsExcel(
     buildOfficialReportWorksheet(wb, 'SHS Payroll', 'shs_form7', shsList, settings, monthLabel);
     buildOfficialReportWorksheet(wb, 'JHS-MPWRS', 'jhs_mpwrs', filterMpwrs(jhsList), settings, monthLabel);
     buildOfficialReportWorksheet(wb, 'SHS-MPWRS', 'shs_mpwrs', filterMpwrs(shsList), settings, monthLabel);
-    buildTransmittalWorksheet(wb, 'JHS TRANSMITTAL', 'JHS', jhsList, settings, monthLabel);
-    buildTransmittalWorksheet(wb, 'SHS TRANSMITTAL', 'SHS', shsList, settings, monthLabel);
+    buildTransmittalWorksheet(wb, 'JHS TRANSMITTAL', 'JHS', jhsList, settings, monthLabel, depedSealDataUrl);
+    buildTransmittalWorksheet(wb, 'SHS TRANSMITTAL', 'SHS', shsList, settings, monthLabel, depedSealDataUrl);
 
     const safeMonth = `${MONTH_NAMES[month - 1]}_${year}`;
     const buffer = await wb.xlsx.writeBuffer();
@@ -1698,6 +1828,7 @@ export function exportSingleTransmittalExcel(
   year: number
 ): void {
   void (async () => {
+    const depedSealDataUrl = await loadDepEdSealDataUrl();
     const filtered = summaries
       .filter((s) => resolvePayrollGroup(s.employee) === group)
       .sort((a, b) => compareByOldestEmpNo(a.employee, b.employee));
@@ -1707,7 +1838,7 @@ export function exportSingleTransmittalExcel(
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Payroll Reports Generator';
     wb.created = new Date();
-    buildTransmittalWorksheet(wb, sheetName, group, filtered, settings, monthLabel);
+    buildTransmittalWorksheet(wb, sheetName, group, filtered, settings, monthLabel, depedSealDataUrl);
 
     const safeMonth = `${MONTH_NAMES[month - 1]}_${year}`;
     const buffer = await wb.xlsx.writeBuffer();
@@ -1725,6 +1856,7 @@ export function exportBothTransmittalsExcel(
   year: number
 ): void {
   void (async () => {
+    const depedSealDataUrl = await loadDepEdSealDataUrl();
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Payroll Reports Generator';
     wb.created = new Date();
@@ -1737,8 +1869,8 @@ export function exportBothTransmittalsExcel(
       .filter((s) => resolvePayrollGroup(s.employee) === 'SHS')
       .sort((a, b) => compareByOldestEmpNo(a.employee, b.employee));
 
-    buildTransmittalWorksheet(wb, 'JHS TRANSMITTAL', 'JHS', jhsList, settings, monthLabel);
-    buildTransmittalWorksheet(wb, 'SHS TRANSMITTAL', 'SHS', shsList, settings, monthLabel);
+    buildTransmittalWorksheet(wb, 'JHS TRANSMITTAL', 'JHS', jhsList, settings, monthLabel, depedSealDataUrl);
+    buildTransmittalWorksheet(wb, 'SHS TRANSMITTAL', 'SHS', shsList, settings, monthLabel, depedSealDataUrl);
 
     const safeMonth = `${MONTH_NAMES[month - 1]}_${year}`;
     const buffer = await wb.xlsx.writeBuffer();

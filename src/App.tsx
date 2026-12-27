@@ -1580,8 +1580,8 @@ export default function App() {
     showToast(`Exported All_Reports_${MONTH_NAMES[month - 1]}_${year}.xlsx (6 formatted sheets)`);
   };
 
-  const handleExportAllReportsPdf = (hideNoneForMpwrs = false) => {
-    const pages = exportAllReportsPdf(summaries, settings, month, year, hideNoneForMpwrs);
+  const handleExportAllReportsPdf = async (hideNoneForMpwrs = false) => {
+    const pages = await exportAllReportsPdf(summaries, settings, month, year, hideNoneForMpwrs);
     handleSaveNewSnapshot(
       `${MONTH_NAMES[month - 1]} ${year} — All Official Reports (PDF)`,
       'Auto-saved on All Reports PDF export',
@@ -1684,11 +1684,11 @@ export default function App() {
 
       {/* Cloth-Bound Deep Pine Sidebar */}
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 flex h-full w-64 shrink-0 flex-col border-r border-[var(--app-sidebar-border)] bg-[var(--app-sidebar)] text-[var(--app-sidebar-ink)] transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`no-print fixed inset-y-0 left-0 z-40 flex h-full w-72 shrink-0 flex-col border-r border-[var(--app-sidebar-border)] bg-[var(--app-sidebar)] text-[var(--app-sidebar-ink)] transition-transform duration-200 lg:static lg:w-[268px] lg:translate-x-0 ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--app-sidebar-border)] px-5">
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--app-sidebar-border)] px-4">
           <button
             type="button"
             onClick={() => {
@@ -1741,10 +1741,34 @@ export default function App() {
           </button>
         </div>
 
-        <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2">
+        {/* School & Active Payroll Period Context (directly below Payroll Reports Generator) */}
+        <button
+          type="button"
+          onClick={() => {
+            setSection('settings');
+            setMobileMenuOpen(false);
+          }}
+          title="Open School Settings"
+          className="shrink-0 border-b border-[var(--app-sidebar-border)] bg-black/15 px-4 py-2.5 text-left transition-colors hover:bg-black/25"
+        >
+          <div className="text-[11.5px] font-bold leading-snug text-[#eef7f3]">
+            {settings.schoolName || 'School Profile Not Set'}
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] tabular-nums">
+            <span className="text-[var(--app-sidebar-muted)]">
+              {settings.stationCode ? `Station ${settings.stationCode} · ` : ''}
+              {employees.length} staff
+            </span>
+            <span className="font-mono font-medium text-[#8fd0b7]">
+              {MONTH_NAMES[month - 1]} {year}
+            </span>
+          </div>
+        </button>
+
+        <nav className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
           {NAV_GROUPS.map((group) => (
             <div key={group.title}>
-              <div className="mb-0.5 px-3 text-[10px] font-semibold tracking-wider text-[var(--app-sidebar-muted)] uppercase">
+              <div className="mb-1 px-3 text-[10px] font-semibold tracking-wider text-[var(--app-sidebar-muted)] uppercase">
                 {group.title}
               </div>
               <div className="space-y-0.5">
@@ -1787,7 +1811,7 @@ export default function App() {
                       </span>
                       {countText && (
                         <span
-                          className={`font-mono text-[11px] tabular-nums ${
+                          className={`shrink-0 font-mono text-[11px] tabular-nums ${
                             active ? 'text-[#9ce0ca]' : 'text-[var(--app-sidebar-muted)]'
                           }`}
                         >
@@ -1883,19 +1907,6 @@ export default function App() {
                 <Moon className="h-3 w-3" />
                 Dusk
               </button>
-            </div>
-          </div>
-
-          <div className="border-t border-white/10 pt-2">
-            <div className="truncate font-semibold text-[#e8f2ed]">
-              {settings.schoolName || 'School Profile Not Set'}
-            </div>
-            <div className="mt-0.5 text-[var(--app-sidebar-muted)] tabular-nums">
-              {settings.stationCode ? `Station ${settings.stationCode} · ` : ''}
-              {employees.length} staff
-            </div>
-            <div className="mt-0.5 font-mono text-[11px] text-[#9cb8ab] tabular-nums">
-              {MONTH_NAMES[month - 1]} {year}
             </div>
           </div>
 

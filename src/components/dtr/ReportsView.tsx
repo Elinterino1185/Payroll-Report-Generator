@@ -12,7 +12,6 @@ import {
   resolvePayrollGroup,
 } from '../../utils/dtrEngine';
 import { isSafeRasterLogoDataUrl } from '../../utils/logoImage';
-import { ReportZoomViewport } from './ReportZoomViewport';
 import { StatusNoteModal } from './StatusNoteModal';
 
 export type ReportTab = 'jhs_form7' | 'shs_form7' | 'jhs_mpwrs' | 'shs_mpwrs';
@@ -262,11 +261,8 @@ export function ReportsView({
         </div>
       </div>
 
-      {/* Printable Official Sheet (13" x 8.5" landscape, 0.20" margins — fit to screen & zoomable) */}
-      <ReportZoomViewport
-        disabled={isPrinting}
-        paperClassName="form7-print-sheet overflow-hidden rounded-xl border border-[var(--app-border)] bg-white p-5 text-black shadow-sm sm:p-8"
-      >
+      {/* Printable Official Sheet (13" x 8.5" landscape, 0.20" margins, fits cleanly in one page view) */}
+      <div className="form7-print-sheet overflow-x-auto rounded-xl border border-[var(--app-border)] bg-white p-3.5 text-black shadow-sm sm:p-5">
         {/* Exact DepEd Header */}
         {isForm7 ? (
           <div className="relative text-center text-black">
@@ -382,63 +378,63 @@ export function ReportsView({
 
         {/* Exact Split A / T/U Table with crisp black borders */}
         <div className="mt-1.5">
-          <table className="form7-print-table w-full border-collapse text-left text-[11px]">
+          <table className="form7-print-table w-full border-collapse text-left text-[10.5px] leading-tight">
             <thead ref={theadRef}>
               <tr className="bg-white text-center font-bold text-[#0070c0]">
                 {showNumberCol && (
-                  <th className="border border-black border-t-[1.5px] border-l-[1.5px] px-2 py-2 whitespace-nowrap">
+                  <th className="border border-black border-t-[1.5px] border-l-[1.5px] px-1 py-1.5">
                     No.
                   </th>
                 )}
-                <th className={`border border-black border-t-[1.5px] px-2 py-2 whitespace-nowrap ${!showNumberCol ? 'border-l-[1.5px]' : ''}`}>
+                <th className={`border border-black border-t-[1.5px] px-1.5 py-1.5 ${!showNumberCol ? 'border-l-[1.5px]' : ''}`}>
                   EMP. NUM.
                 </th>
-                <th className="border border-black border-t-[1.5px] px-2.5 py-2 whitespace-nowrap">
+                <th className="border border-black border-t-[1.5px] px-1.5 py-1.5">
                   EMPLOYEE NAME
                 </th>
-                <th className="border border-black border-t-[1.5px] px-2 py-2 whitespace-nowrap">
+                <th className="border border-black border-t-[1.5px] px-1 py-1.5">
                   POSITION
                   <br />
                   TITLE
                 </th>
-                <th className="border border-black border-t-[1.5px] px-1.5 py-2 whitespace-nowrap">
+                <th className="border border-black border-t-[1.5px] px-1 py-1.5">
                   STA
                   <br />
                   TUS
                 </th>
-                <th className="border border-black border-t-[1.5px] px-2 py-2 whitespace-nowrap">
+                <th className="border border-black border-t-[1.5px] px-1.5 py-1.5">
                   BASIC SALARY
                 </th>
-                <th className="border border-black border-t-[1.5px] px-2 py-2 whitespace-nowrap">
+                <th className="border border-black border-t-[1.5px] px-1.5 py-1.5">
                   PERA/ACA
                 </th>
                 <th
                   colSpan={2}
-                  className="border border-black border-t-[1.5px] px-2.5 py-2"
+                  className="border border-black border-t-[1.5px] px-1.5 py-1.5"
                 >
                   ABSENCES/UNDERTIME INCLUSIVE
                   <br />
                   DATES
                 </th>
-                <th className="border border-black border-t-[1.5px] px-2 py-2 whitespace-nowrap">
+                <th className="border border-black border-t-[1.5px] px-1 py-1.5 whitespace-nowrap">
                   Dy/Hr/Mi
                 </th>
-                <th className="border border-black border-t-[1.5px] px-2 py-2 whitespace-nowrap">
+                <th className="border border-black border-t-[1.5px] px-1.5 py-1.5">
                   CAUSE
                 </th>
-                <th className="border border-black border-t-[1.5px] px-2 py-2 whitespace-nowrap">
+                <th className="border border-black border-t-[1.5px] px-1.5 py-1.5">
                   DIVISION
                   <br />
                   ACTION
                 </th>
-                <th className="border border-black border-t-[1.5px] px-2 py-2 whitespace-nowrap">
+                <th className="border border-black border-t-[1.5px] px-1.5 py-1.5">
                   DEDUCTIONS
                 </th>
-                <th className="border border-black border-t-[1.5px] border-r-[1.5px] px-2.5 py-2 whitespace-nowrap">
+                <th className="border border-black border-t-[1.5px] border-r-[1.5px] px-1.5 py-1.5">
                   REMARKS
                 </th>
                 {showStatusActionCol && (
-                  <th className="status-action-col no-print print:hidden w-12 border-0 bg-white pl-2 py-2 text-center text-[10px] font-semibold tracking-wide text-slate-500 uppercase whitespace-nowrap">
+                  <th className="status-action-col no-print print:hidden w-9 border-0 bg-white pl-1.5 py-1.5 text-center text-[10px] font-semibold tracking-wide text-slate-500 uppercase whitespace-nowrap">
                     Status
                   </th>
                 )}
@@ -460,59 +456,59 @@ export function ReportsView({
                     {showNumberCol && (
                       <td
                         rowSpan={2}
-                        className={`border border-black border-l-[1.5px] px-2 py-1 text-center font-mono align-middle tabular-nums ${bottomBdr}`}
+                        className={`border border-black border-l-[1.5px] px-1 py-1 text-center font-mono align-middle tabular-nums ${bottomBdr}`}
                       >
                         {rowNumber}
                       </td>
                     )}
                     <td
                       rowSpan={2}
-                      className={`border border-black px-2 py-1 text-center font-mono align-middle whitespace-nowrap ${!showNumberCol ? 'border-l-[1.5px]' : ''} ${bottomBdr}`}
+                      className={`border border-black px-1.5 py-1 text-center font-mono align-middle whitespace-nowrap ${!showNumberCol ? 'border-l-[1.5px]' : ''} ${bottomBdr}`}
                     >
                       {s.employee.empNo || ''}
                     </td>
                     <td
                       rowSpan={2}
-                      className={`border border-black px-2.5 py-1 font-bold text-black align-middle whitespace-nowrap ${bottomBdr}`}
+                      className={`border border-black px-1.5 py-1 font-bold text-black align-middle ${bottomBdr}`}
                     >
                       {s.employee.name}
                     </td>
                     <td
                       rowSpan={2}
-                      className={`border border-black px-2 py-1 text-center align-middle whitespace-nowrap ${bottomBdr}`}
+                      className={`border border-black px-1 py-1 text-center align-middle ${bottomBdr}`}
                     >
                       {s.employee.positionTitle}
                     </td>
                     <td
                       rowSpan={2}
-                      className={`border border-black px-1.5 py-1 text-center align-middle whitespace-nowrap ${bottomBdr}`}
+                      className={`border border-black px-1 py-1 text-center align-middle ${bottomBdr}`}
                     >
                       {s.employee.status || 'P'}
                     </td>
                     <td
                       rowSpan={2}
-                      className={`border border-black px-2 py-1 text-right font-mono align-middle tabular-nums whitespace-nowrap ${bottomBdr}`}
+                      className={`border border-black px-1.5 py-1 text-right font-mono align-middle tabular-nums whitespace-nowrap ${bottomBdr}`}
                     >
                       {formatPlainAmount(s.employee.basicMonthlySalary)}
                     </td>
                     <td
                       rowSpan={2}
-                      className={`border border-black px-2 py-1 text-right font-mono align-middle tabular-nums whitespace-nowrap ${bottomBdr}`}
+                      className={`border border-black px-1.5 py-1 text-right font-mono align-middle tabular-nums whitespace-nowrap ${bottomBdr}`}
                     >
                       {formatPlainAmount(s.employee.peraAca)}
                     </td>
 
                     {/* Split A cell */}
-                    <td className="w-8 border border-black px-1 py-0.5 text-center font-medium italic text-black">
+                    <td className="w-6 border border-black px-0.5 py-0.5 text-center font-medium italic text-black">
                       A
                     </td>
-                    <td className="min-w-[130px] max-w-[200px] border border-black px-2 py-0.5 text-center font-medium text-black break-words tabular-nums">
+                    <td className="min-w-[74px] max-w-[145px] border border-black px-1.5 py-0.5 text-center font-medium text-black break-words tabular-nums">
                       {s.form7AbsenceDatesText}
                     </td>
 
                     <td
                       rowSpan={2}
-                      className={`border border-black px-2 py-1 text-center font-mono align-middle tabular-nums whitespace-nowrap text-black ${bottomBdr}`}
+                      className={`border border-black px-1 py-1 text-center font-mono align-middle tabular-nums whitespace-nowrap text-black ${bottomBdr}`}
                     >
                       {s.form7DyHrMi}
                     </td>
@@ -524,7 +520,7 @@ export function ReportsView({
                         colSpan={3}
                         onClick={() => onUpdateStatusNote && setEditingStatusEmpId(s.employee.id)}
                         title="Click to edit merged status note"
-                        className={`min-w-[260px] cursor-pointer border border-black bg-white px-2.5 py-1.5 text-center align-middle font-medium leading-snug text-black hover:bg-teal-50/60 print:hover:bg-white ${bottomBdr}`}
+                        className={`cursor-pointer border border-black bg-white px-2 py-1 text-center align-middle font-medium leading-snug text-black hover:bg-teal-50/60 print:hover:bg-white ${bottomBdr}`}
                       >
                         {statusNote!.text}
                       </td>
@@ -533,15 +529,16 @@ export function ReportsView({
                         {/* Editable CAUSE */}
                         <td
                           rowSpan={2}
-                          className={`min-w-[110px] max-w-[155px] border border-black px-1 py-1 align-middle ${bottomBdr}`}
+                          className={`min-w-[68px] max-w-[125px] border border-black px-1 py-1 align-middle ${bottomBdr}`}
                         >
                           <input
                             type="text"
+                            size={8}
                             value={s.reasonText === 'NONE' ? '' : s.reasonText}
                             onChange={(e) => onUpdateCause(s.employee.id, e.target.value)}
                             placeholder="NONE"
                             aria-label={`Cause for ${s.employee.name}`}
-                            className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-center text-[11px] text-black placeholder:text-black focus:border-teal-600 focus:bg-white focus:outline-none print:placeholder:text-black"
+                            className="w-full min-w-0 rounded border border-transparent bg-transparent px-1 py-0.5 text-center text-[10.5px] text-black placeholder:text-black focus:border-teal-600 focus:bg-white focus:outline-none print:placeholder:text-black"
                           />
                         </td>
 
@@ -551,7 +548,7 @@ export function ReportsView({
                             colSpan={2}
                             onClick={() => onUpdateStatusNote && setEditingStatusEmpId(s.employee.id)}
                             title="Click to edit merged status note"
-                            className={`min-w-[180px] cursor-pointer border border-black bg-white px-2.5 py-1.5 text-center align-middle font-medium leading-snug text-black hover:bg-teal-50/60 print:hover:bg-white ${bottomBdr}`}
+                            className={`cursor-pointer border border-black bg-white px-2 py-1 text-center align-middle font-medium leading-snug text-black hover:bg-teal-50/60 print:hover:bg-white ${bottomBdr}`}
                           >
                             {statusNote!.text}
                           </td>
@@ -560,23 +557,24 @@ export function ReportsView({
                             {/* Editable DIVISION ACTION */}
                             <td
                               rowSpan={2}
-                              className={`min-w-[115px] max-w-[150px] border border-black px-1 py-1 align-middle ${bottomBdr}`}
+                              className={`min-w-[68px] max-w-[120px] border border-black px-1 py-1 align-middle ${bottomBdr}`}
                             >
                               <input
                                 type="text"
+                                size={8}
                                 value={s.divisionActionText === 'NONE' ? '' : s.divisionActionText}
                                 onChange={(e) =>
                                   onUpdateDivisionAction(s.employee.id, e.target.value)
                                 }
                                 placeholder="NONE"
                                 aria-label={`Division action for ${s.employee.name}`}
-                                className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-center text-[11px] text-black placeholder:text-black focus:border-teal-600 focus:bg-white focus:outline-none print:placeholder:text-black"
+                                className="w-full min-w-0 rounded border border-transparent bg-transparent px-1 py-0.5 text-center text-[10.5px] text-black placeholder:text-black focus:border-teal-600 focus:bg-white focus:outline-none print:placeholder:text-black"
                               />
                             </td>
 
                             <td
                               rowSpan={2}
-                              className={`border border-black px-2 py-1 text-center align-middle whitespace-nowrap ${
+                              className={`border border-black px-1.5 py-1 text-center align-middle ${
                                 hasDeduction ? 'font-semibold text-black' : 'text-black'
                               } ${bottomBdr}`}
                             >
@@ -589,7 +587,7 @@ export function ReportsView({
 
                     <td
                       rowSpan={2}
-                      className={`min-w-[115px] max-w-[155px] border border-black border-r-[1.5px] px-2 py-1 text-center align-middle text-black ${bottomBdr}`}
+                      className={`min-w-[76px] max-w-[125px] border border-black border-r-[1.5px] px-1.5 py-1 text-center align-middle text-black ${bottomBdr}`}
                     >
                       {s.remarksText}
                     </td>
@@ -597,7 +595,7 @@ export function ReportsView({
                     {showStatusActionCol && (
                       <td
                         rowSpan={2}
-                        className="status-action-col no-print print:hidden w-12 border-0 bg-white pl-2 py-1 text-center align-middle"
+                        className="status-action-col no-print print:hidden w-9 border-0 bg-white pl-1.5 py-1 text-center align-middle"
                       >
                         <button
                           type="button"
@@ -621,10 +619,10 @@ export function ReportsView({
 
                   /* Sub-row 2: T/U (Tardiness / Undertime — days only, no month) */
                   <tr key={`${s.employee.id}_tu`} className="hover:bg-slate-50/70">
-                    <td className={`w-8 border border-black px-1 py-0.5 text-center font-medium italic text-black ${bottomBdr}`}>
+                    <td className={`w-6 border border-black px-0.5 py-0.5 text-center font-medium italic text-black ${bottomBdr}`}>
                       T/U
                     </td>
-                    <td className={`min-w-[130px] max-w-[200px] border border-black px-2 py-0.5 text-center font-medium text-black break-words tabular-nums ${bottomBdr}`}>
+                    <td className={`min-w-[74px] max-w-[145px] border border-black px-1.5 py-0.5 text-center font-medium text-black break-words tabular-nums ${bottomBdr}`}>
                       {s.form7TardinessDatesText}
                     </td>
                   </tr>,
@@ -817,7 +815,7 @@ export function ReportsView({
             </div>
           </div>
         )}
-      </ReportZoomViewport>
+      </div>
 
       {onUpdateStatusNote && (
         <StatusNoteModal
