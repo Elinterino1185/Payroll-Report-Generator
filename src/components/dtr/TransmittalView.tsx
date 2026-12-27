@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Download, Printer } from 'lucide-react';
 import { ComputedEmployeeSummary, SchoolSettings } from '../../types/dtr';
 import {
@@ -6,6 +8,7 @@ import {
   resolvePayrollGroup,
 } from '../../utils/dtrEngine';
 import { isSafeRasterLogoDataUrl } from '../../utils/logoImage';
+import { ReportZoomViewport } from './ReportZoomViewport';
 
 export type TransmittalGroup = 'JHS' | 'SHS';
 
@@ -52,6 +55,25 @@ export function TransmittalView({
   onExportBothTransmittals,
   onExportWorkbook,
 }: TransmittalViewProps) {
+  const [isPrinting, setIsPrinting] = useState(false);
+
+  useEffect(() => {
+    const handleBeforePrint = () => setIsPrinting(true);
+    const handleAfterPrint = () => setIsPrinting(false);
+    window.addEventListener('beforeprint', handleBeforePrint);
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', handleBeforePrint);
+      window.removeEventListener('afterprint', handleAfterPrint);
+    };
+  }, []);
+
+  const handlePrintPdf = () => {
+    flushSync(() => setIsPrinting(true));
+    window.print();
+    setIsPrinting(false);
+  };
+
   const isShs = group === 'SHS';
   const safeLogo = isSafeRasterLogoDataUrl(settings.schoolLogoDataUrl)
     ? settings.schoolLogoDataUrl
@@ -97,7 +119,7 @@ export function TransmittalView({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={handlePrintPdf}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-2 text-xs font-medium text-[var(--app-ink-secondary)] transition-colors hover:border-teal-600/50 hover:text-[var(--app-ink)] whitespace-nowrap"
           >
             <Printer className="h-3.5 w-3.5 text-[var(--app-ink-muted)]" />
@@ -133,8 +155,12 @@ export function TransmittalView({
         </div>
       </div>
 
-      {/* Printable 8" x 13" Portrait Folio Sheet (0.2" margins all sides) */}
-      <div className="transmittal-print-sheet mx-auto max-w-[820px] overflow-hidden rounded-xl border border-[var(--app-border)] bg-white p-5 text-black shadow-sm sm:p-8">
+      {/* Printable 8" x 13" Portrait Folio Sheet (0.2" margins all sides — fit to screen & zoomable) */}
+      <ReportZoomViewport
+        disabled={isPrinting}
+        paperMaxWidth={820}
+        paperClassName="transmittal-print-sheet overflow-hidden rounded-xl border border-[var(--app-border)] bg-white p-5 text-black shadow-sm sm:p-8"
+      >
         {/* DepEd Official Filipino Letterhead */}
         <div className="text-center text-black">
           {safeLogo && (
@@ -185,7 +211,7 @@ export function TransmittalView({
         </div>
 
         {/* Main 6-Column Bordered Table */}
-        <div className="mt-2 overflow-x-auto print:overflow-visible">
+        <div className="mt-2">
           <table className="transmittal-print-table w-full border-collapse border-[1.5px] border-black font-serif text-[11px] text-black">
             <thead>
               <tr className="bg-white text-center font-bold">
@@ -298,7 +324,7 @@ export function TransmittalView({
             </div>
           </div>
         </div>
-      </div>
+      </ReportZoomViewport>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
   resolvePayrollGroup,
 } from '../../utils/dtrEngine';
 import { isSafeRasterLogoDataUrl } from '../../utils/logoImage';
+import { ReportZoomViewport } from './ReportZoomViewport';
 import { StatusNoteModal } from './StatusNoteModal';
 
 export type ReportTab = 'jhs_form7' | 'shs_form7' | 'jhs_mpwrs' | 'shs_mpwrs';
@@ -108,9 +109,9 @@ export function ReportsView({
     const computePageCount = () => {
       // Printable 13" x 8.5" landscape with 0.2" margins = 8.1" tall (777.6 CSS px)
       const PRINT_HEIGHT_PX = 8.1 * 96;
-      const headerH = headerRef.current?.getBoundingClientRect().height ?? 74;
-      const theadH = theadRef.current?.getBoundingClientRect().height ?? 36;
-      const certH = certBlockRef.current?.getBoundingClientRect().height ?? 210;
+      const headerH = headerRef.current?.offsetHeight ?? 74;
+      const theadH = theadRef.current?.offsetHeight ?? 36;
+      const certH = certBlockRef.current?.offsetHeight ?? 210;
       const rows = Array.from(tbodyRef.current?.querySelectorAll('tr') ?? []);
 
       if (displayedList.length === 0 || rows.length < 2) {
@@ -121,9 +122,7 @@ export function ReportsView({
       let used = headerH + theadH + 6;
       let pages = 1;
       for (let i = 0; i + 1 < rows.length; i += 2) {
-        const pairH =
-          rows[i].getBoundingClientRect().height +
-          rows[i + 1].getBoundingClientRect().height;
+        const pairH = rows[i].offsetHeight + rows[i + 1].offsetHeight;
         if (i > 0 && used + pairH > PRINT_HEIGHT_PX) {
           pages += 1;
           used = theadH + pairH;
@@ -263,8 +262,11 @@ export function ReportsView({
         </div>
       </div>
 
-      {/* Printable Official Sheet (13" x 8.5" landscape, 0.20" margins — crisp physical white paper) */}
-      <div className="form7-print-sheet overflow-hidden rounded-xl border border-[var(--app-border)] bg-white p-5 text-black shadow-sm sm:p-8">
+      {/* Printable Official Sheet (13" x 8.5" landscape, 0.20" margins — fit to screen & zoomable) */}
+      <ReportZoomViewport
+        disabled={isPrinting}
+        paperClassName="form7-print-sheet overflow-hidden rounded-xl border border-[var(--app-border)] bg-white p-5 text-black shadow-sm sm:p-8"
+      >
         {/* Exact DepEd Header */}
         {isForm7 ? (
           <div className="relative text-center text-black">
@@ -379,7 +381,7 @@ export function ReportsView({
         )}
 
         {/* Exact Split A / T/U Table with crisp black borders */}
-        <div className="mt-1.5 overflow-x-auto print:overflow-visible">
+        <div className="mt-1.5">
           <table className="form7-print-table w-full border-collapse text-left text-[11px]">
             <thead ref={theadRef}>
               <tr className="bg-white text-center font-bold text-[#0070c0]">
@@ -815,7 +817,7 @@ export function ReportsView({
             </div>
           </div>
         )}
-      </div>
+      </ReportZoomViewport>
 
       {onUpdateStatusNote && (
         <StatusNoteModal
