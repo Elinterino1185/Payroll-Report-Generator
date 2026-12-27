@@ -544,7 +544,7 @@ export function EmailDtrModal({
                       )}
                 </div>
                 <p className="mt-1">
-                  Auto-drafted email includes each employee&apos;s daily AM/PM logs, deductions, and Form 7 remarks — plus the Manual DTR correction notice. Attachment is strictly the individual DTR (uploaded source DTR or Civil Service Form 48; administrative payroll reports like Form 7 or MPWRS are never attached).
+                  Auto-drafted email includes each employee&apos;s daily AM/PM logs, deductions, leave/service credits status (VSC for teachers; VL/SL for non-teaching personnel), and Form 7 remarks — plus the Manual DTR correction notice. Attachment is strictly the individual DTR (uploaded source DTR or Civil Service Form 48; administrative payroll reports like Form 7 or MPWRS are never attached).
                 </p>
               </div>
 

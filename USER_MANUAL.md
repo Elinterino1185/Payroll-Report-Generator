@@ -43,6 +43,7 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 - **Regular (Fixed) Schedule**: Any row with explicit work times (for example, `7:00 AM` to `4:15 PM`) is automatically treated as fixed hours unless marked **FLEX** or **Flextime**.
 - **Flextime Schedule (`7:00–9:00 AM` arrival)**: Staff marked **FLEX** or **Flextime** can arrive anytime from 7:00 AM to 9:00 AM with zero late. Their required time-out automatically shifts to 9 hours after arrival (for example, in at 8:15 AM means out at 5:15 PM).
 - **Teaching vs. Non-Teaching & Personal Info**: Setting Teaching vs. Non-Teaching (plus Gender, Civil Status, and Solo Parent) helps the app show only the CSC leave types each person is allowed to take.
+- **Leave / Service Credits (VSC & VL/SL)**: Enter beginning balances directly in **DataSet** (Edit Employee modal) or via the optional **VSC Credits**, **VL Credits**, and **SL Credits** columns in the DataSet Excel template. **Teaching** personnel track **Vacation Service Credits (VSC)**; **Non-Teaching Personnel (NTP)** track **Vacation Leave (VL)** and **Sick Leave (SL)** credits.
 
 ---
 
@@ -64,6 +65,7 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 - Click directly inside any **AM IN**, **AM OUT**, **PM IN**, or **PM OUT** box to fix a typo or missing punch.
 - **Shortcut buttons**: **Fill from Schedule** fills blank weekdays with normal hours; **Undo** steps back one change; **Email Employee** emails only that particular employee’s DTR summary; **Clear Worksheet** resets that employee’s month.
 - **Marking Leaves, OB & CTO**: Use the **Type** dropdown on any date for Rest Day, Holiday, **OB** (Official Business), **CTO** (Compensatory Time Off), Half-Day, or Absent, or pick an approved paid leave under **CSC Eligible Leaves**.
+- **Automatic Leave / Service Credits Deduction**: Right above the schedule bar on every worksheet, the **Leave / Service Credits Status** card shows Beginning balance (editable inline), live automatic deductions, and Remaining balance. Tagging **Sick Leave With Pay** automatically deducts **1 day** from **VSC** (for Teachers) or from **SL Credits** (for Non-Teaching Personnel); tagging **Vacation Leave With Pay** deducts from **VL Credits** for Non-Teaching Personnel. If deductions exceed the available balance, a shortfall warning appears suggesting you tag excess days without pay.
 
 ---
 
@@ -71,7 +73,7 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 
 - **What `D/HH/MM` means**: DepEd Form 7 counts total lates, undertime, and absences as **Days / Hours / Minutes**. Every 8 hours (`480 minutes`) equals 1 full day (`1/00/00`).
 - **Estimated Salary Deduction**: The app divides Basic Monthly Salary by 22 working days to get the daily rate, then multiplies by the deductible days/hours/minutes.
-- **Holidays & School Rules (`School Settings → Rules & Holidays`)**: Select any plotting month and year, click **Auto-Fill National Holidays** to automatically load standard Philippine national holidays, add custom suspension days, and click **Apply Rules in Dashboard** to automatically populate holiday and suspension remarks onto blank employee DTR dates for the selected group (**All Employees**, **All Teachers Only**, or **All Non-Teaching Personnel**). Existing entries, punches, and approved leaves are never overridden.
+- **Holidays & School Rules (`School Settings → Rules & Holidays` or Dashboard button)**: Click **Rules & Holidays** on the Dashboard (or open **School Settings → Rules & Holidays**) to select a month and year, click **Auto-Fill National Holidays**, or add custom events and suspensions. Choose who each event **Applies To** (**All Employees**, **All Teachers Only**, **All Non-Teaching Personnel**, **JHS Personnel Only**, or **SHS Personnel Only**) when adding or editing a row, then click **Apply Rules in Dashboard** to load them automatically onto blank employee DTR dates for their assigned groups without overriding existing entries, punches, or approved leaves. Click **Event History** on the Dashboard or inside **Rules & Holidays** to view the saved audit log of every event action.
 - **Opening Actual Uploaded DTRs**: Uploaded DTR files are saved automatically. Click the **"Open Actual DTR"** button in any employee worksheet to view the original uploaded DTR document anytime.
 
 ---
@@ -94,7 +96,7 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 1. Make sure each employee’s email address is filled in under **DataSet** (read automatically from your DataSet Excel file).
 2. Switch the bottom-left toggle to **Online Mode**.
 3. Click **Email DTRs** on the **Dashboard** to send to multiple staff, or click **Email Employee** inside a specific **Employee Worksheet** to email just that employee.
-4. Sign in with any school, DepEd, or personal Google account, review the list, and click **Send**. The email attaches **only** the individual DTR (the uploaded source DTR or Civil Service Form 48 DTR)—administrative payroll reports (Form 7, MPWRS, Transmittals) are strictly excluded from employee emails. The email body provides the official notice instructing staff to submit any written justification and accomplished Manual DTR within three (3) business days from receipt.
+4. Sign in with any school, DepEd, or personal Google account, review the list, and click **Send**. Each email includes the employee's daily DTR summary, deductions, and **Leave / Service Credits Status** (VSC for Teachers; VL/SL for Non-Teaching Personnel showing beginning balance, days deducted, and remaining balance), plus the official notice instructing staff to submit any written justification and accomplished Manual DTR within three (3) business days from receipt. The email attaches **only** the individual DTR (the uploaded source DTR or Civil Service Form 48 DTR)—administrative payroll reports (Form 7, MPWRS, Transmittals) are strictly excluded from employee emails.
 
 ---
 
@@ -118,24 +120,12 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 
 ---
 
-## Chapter 10 — Contact Developer & Secret Owner Console
+## Chapter 10 — Contact Developer & Support
 
-### Contact Developer (All Installations)
 - Click **Contact Developer** at the bottom-left to open the floating support box.
 - Pick a subject category (Suggestions, Questions, Bug Reports, Licensing, etc.), enter your message, and click **Send to Developer Inbox** while in **Online Mode**.
 - Open the **My Inquiries** tab to read direct replies from the developer. A number badge appears on the **Contact Developer** button whenever a new reply arrives.
 - You can also send via your email app, Gmail, or copy your formatted message if you are offline.
-
-### Secret Mother Software Owner Console (Developer Access Only)
-- The **Owner Console** is a confidential, secret master console built exclusively for the software creator/owner.
-- It is completely removed and hidden from the sidebar and user interface so standard users are unaware of any master administrator layer.
-- It can be summoned and accessed **only by the author** using the secret keyboard shortcut (**`Ctrl+Shift+K`**).
-- Protected by secret master administrator credentials and authorized Google verification, the owner has exclusive control over:
-  - **Developer Inbox** — Reading and replying directly to inquiries submitted by client installations.
-  - **Release Notes & Updates** — Publishing global update announcements and version pushes.
-  - **Serial Keys & Licensing** — Issuing, tracking, reactivating, or revoking school installation serial keys.
-  - **Master Account Security** — Managing master administrator credentials and recovery questions.
-- Standard school installations run in secure client mode with zero visibility into owner controls, other schools’ inquiries, or licensing management.
 
 ---
 
@@ -145,6 +135,5 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 - **Temporary connection error during a large upload**: If a scanned file shows a temporary connection error during a big batch, simply re-upload the skipped file.
 - **A DTR PDF was skipped as "not in roster"**: Only employees listed in your **DataSet** roster are loaded. If that person should be included, check their name spelling or add them in **DataSet**, then upload their DTR again.
 - **Windows shows "Windows protected your PC" during install**: Click **More info**, then click **Run anyway** to install normally.
-- **Installing asks for School Name, School ID & Serial Number**: Connect to the internet before running the Windows installer and enter your assigned **School Name**, **School ID**, and active **Serial Number** (`PRG-XXXX-XXXX-XXXX`) provided by the software owner. All three must match, and each key works one time unless reactivated.
-- **Forgot Mother Administrator password**: On the **Owner Console** sign-in screen, click **Forgot Password?**, enter your Mother Admin username, and answer your nominated security question to set a new password.
+- **Installing asks for School Name, School ID & Serial Number**: Connect to the internet before running the Windows installer and enter your assigned **School Name**, **School ID**, and active **Serial Number** (`PRG-XXXX-XXXX-XXXX`) provided by the software provider. All three must match, and each key works one time unless reactivated.
 - **Clear school details to start fresh**: Click **Reset to School Defaults** in **School Settings** to clear school headers, signatories, and holidays back to blank without erasing DTR entries.

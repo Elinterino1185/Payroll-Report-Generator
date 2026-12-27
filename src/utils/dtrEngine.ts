@@ -30,6 +30,37 @@ export function getHolidayTargetGroupLabel(group?: HolidayTargetGroup): string {
   return HOLIDAY_TARGET_GROUP_LABELS[group || 'all'] || 'All Employees';
 }
 
+export function roundCreditValue(val: number): number {
+  return Math.round(val * 1000) / 1000;
+}
+
+export function formatCreditValue(val?: number): string {
+  if (val === undefined || val === null || !Number.isFinite(val)) return '—';
+  return String(roundCreditValue(val));
+}
+
+function buildCreditSnapshot(beginningRaw: number | undefined, deducted: number) {
+  const hasBeginning =
+    typeof beginningRaw === 'number' && Number.isFinite(beginningRaw) && beginningRaw >= 0;
+  const cleanDed = roundCreditValue(Math.max(0, deducted));
+  if (!hasBeginning) {
+    return {
+      beginning: undefined,
+      deducted: cleanDed,
+      remaining: undefined,
+      shortfall: 0,
+    };
+  }
+  const cleanBeg = roundCreditValue(beginningRaw);
+  const diff = roundCreditValue(cleanBeg - cleanDed);
+  return {
+    beginning: cleanBeg,
+    deducted: cleanDed,
+    remaining: diff >= 0 ? diff : 0,
+    shortfall: diff < 0 ? roundCreditValue(Math.abs(diff)) : 0,
+  };
+}
+
 export function doesHolidayApplyToEmployee(
   holiday: HolidayEntry,
   employee: SchoolEmployee
@@ -961,6 +992,8 @@ export function computeEmployeeAttendance(
   const leaveDayDates: number[] = [];
   const paidLeaveCodeCounts = new Map<string, number>();
   const unpaidLeaveCodeCounts = new Map<string, number>();
+  let slWithPayDays = 0;
+  let vlWithPayDays = 0;
   const tardinessDates: { day: number; mins: number; label: string }[] = [];
   const incompleteDates: number[] = [];
 
@@ -1086,6 +1119,11 @@ export function computeEmployeeAttendance(
       const matchedLeave = matchCscLeaveByRemark(rawEntry.rawRemark);
       if (matchedLeave && matchedLeave.withPay) {
         leaveDayDates.push(d);
+        if (matchedLeave.id === 'sl_paid') {
+          slWithPayDays += 1;
+        } else if (matchedLeave.id === 'vl_paid') {
+          vlWithPayDays += 1;
+        }
         paidLeaveCodeCounts.set(
           matchedLeave.shortCode,
           (paidLeaveCodeCounts.get(matchedLeave.shortCode) || 0) + 1
@@ -1547,6 +1585,25 @@ export function computeEmployeeAttendance(
 
   const schoolAssignment = sheet?.schoolAssignment?.trim() || undefined;
 
+  const empCategory = resolvePersonnelCategory(employee);
+  const leaveCredits = {
+    category: empCategory,
+    slWithPayDays,
+    vlWithPayDays,
+    vsc: buildCreditSnapshot(
+      employee.vscCredits,
+      empCategory === 'teaching' ? slWithPayDays : 0
+    ),
+    vl: buildCreditSnapshot(
+      employee.vlCredits,
+      empCategory === 'non_teaching' ? vlWithPayDays : 0
+    ),
+    sl: buildCreditSnapshot(
+      employee.slCredits,
+      empCategory === 'non_teaching' ? slWithPayDays : 0
+    ),
+  };
+
   return {
     employee,
     month,
@@ -1578,6 +1635,7 @@ export function computeEmployeeAttendance(
     remarksText,
     ...(schoolAssignment ? { schoolAssignment } : {}),
     ...(activeStatusNote ? { statusNote: activeStatusNote } : {}),
+    leaveCredits,
     sourceFileName: sheet?.sourceFileName,
     sourceFileDataUrl: sheet?.sourceFileDataUrl,
     importedAt: sheet?.importedAt,

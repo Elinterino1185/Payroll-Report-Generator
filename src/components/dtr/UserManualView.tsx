@@ -217,6 +217,11 @@ const MANUAL_SECTIONS: ManualSection[] = [
             detail:
               'Choosing whether a person is Teaching or Non-Teaching (plus Gender, Civil Status, and Solo Parent) helps the app show only the CSC leave types they are allowed to take.',
           },
+          {
+            lead: 'Leave / Service Credits (VSC & VL/SL)',
+            detail:
+              'Encode beginning credit balances directly in DataSet (Edit Employee) or in the optional VSC Credits, VL Credits, and SL Credits columns of the DataSet Excel template. Teachers track Vacation Service Credits (VSC); Non-Teaching Personnel track Vacation Leave (VL) and Sick Leave (SL) credits.',
+          },
         ],
       },
     ],
@@ -368,6 +373,11 @@ const MANUAL_SECTIONS: ManualSection[] = [
             detail:
               'If a staff member filed an approved leave (Sick Leave, Vacation Leave, Special Privilege Leave, Wellness Leave, Solo Parent, Maternity, Paternity, etc.), select it from the CSC Eligible Leaves menu so it is counted properly with pay.',
           },
+          {
+            lead: 'Automatic Leave / Service Credits Deduction',
+            detail:
+              'Every worksheet includes a Leave / Service Credits Status card where you can edit Beginning balances inline and track live remaining days. Tagging Sick Leave With Pay automatically deducts from VSC (Teachers) or SL Credits (Non-Teaching Personnel), while Vacation Leave With Pay deducts from VL Credits (Non-Teaching). A shortfall warning appears if deductions exceed the beginning balance.',
+          },
         ],
       },
     ],
@@ -419,9 +429,9 @@ const MANUAL_SECTIONS: ManualSection[] = [
         heading: 'Adding Holidays & Adjusting School Rules',
         points: [
           {
-            lead: 'Mark monthly holidays & class suspensions',
+            lead: 'Mark monthly holidays, suspensions & target groups',
             detail:
-              'Go to School Settings → Rules & Holidays and add any holidays or typhoon/work suspensions for that month. Blank DTR lines on those dates will NOT be marked absent.',
+              'Click Rules & Holidays on the Dashboard (or open School Settings → Rules & Holidays) to auto-fill national holidays or add custom events. Pick who each event Applies To (All Employees, All Teachers Only, All Non-Teaching Personnel, JHS Personnel Only, or SHS Personnel Only), then click Apply Rules in Dashboard to fill blank DTR dates for the selected groups without overriding existing punches, leaves, or entries. Open Event History anytime to review the saved log of changes and applications.',
           },
           {
             lead: 'Change grace period or half-day rules',
@@ -524,7 +534,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Step 3 — Use any school, DepEd, or Gmail account',
             detail:
-              'Click Email DTRs on the Dashboard to send to multiple staff, or click Email Employee inside a specific Employee Worksheet to email just that person. The sender email defaults to the email entered during first-time setup and can be changed anytime. Only the employee’s individual DTR (the uploaded source file or Civil Service Form 48 DTR) is attached—administrative reports like Form 7 and MPWRS are never attached to employee emails. The email includes the official 3-business-day correction window.',
+              'Click Email DTRs on the Dashboard to send to multiple staff, or click Email Employee inside a specific Employee Worksheet to email just that person. The sender email defaults to the email entered during first-time setup and can be changed anytime. Each email includes the employee’s daily DTR summary, deductions, and Leave / Service Credits Status (VSC for Teachers; VL/SL for Non-Teaching Personnel showing beginning, deducted, and remaining days), plus the official 3-business-day correction notice. Only the employee’s individual DTR (the uploaded source file or Civil Service Form 48 DTR) is attached—administrative reports like Form 7 and MPWRS are never attached to employee emails.',
           },
         ],
       },
@@ -670,12 +680,12 @@ const MANUAL_SECTIONS: ManualSection[] = [
     ],
   },
   {
-    id: 'support-owner',
+    id: 'support',
     number: '10',
-    shortTitle: 'Support & Owner',
-    title: 'Contact Developer & Mother Software Owner Console',
+    shortTitle: 'Contact & Support',
+    title: 'Contact Developer & Support',
     summary:
-      'Send feedback or questions directly to the developer and see how the software owner manages replies, updates, and licenses.',
+      'Send feedback, suggestions, or questions directly to the developer and check replies right inside the app.',
     icon: ShieldCheck,
     keywords: [
       'contact developer',
@@ -683,18 +693,14 @@ const MANUAL_SECTIONS: ManualSection[] = [
       'feedback',
       'suggestion',
       'question',
+      'bug report',
       'reply',
       'inbox',
-      'mother',
-      'owner console',
-      'secondary',
-      'release notes',
-      'serial key',
-      'security question',
+      'help',
     ],
     blocks: [
       {
-        heading: 'Contact Developer (For All Schools)',
+        heading: 'How to Reach the Developer',
         points: [
           {
             lead: 'Send an inquiry from the sidebar',
@@ -713,28 +719,8 @@ const MANUAL_SECTIONS: ManualSection[] = [
           },
         ],
       },
-      {
-        heading: 'Secret Mother Software Owner Console (Developer Access Only)',
-        points: [
-          {
-            lead: 'Confidential secret master console',
-            detail:
-              'The Owner Console is a confidential, secret master console built exclusively for the software creator/owner. It is completely removed and hidden from the sidebar and user interface, and can be accessed only by the author via the secret keyboard shortcut (Ctrl+Shift+K).',
-          },
-          {
-            lead: 'Exclusive developer controls',
-            detail:
-              'Protected by secret master administrator credentials and authorized Google verification, the owner has exclusive control over the Developer Inbox (replying to school inquiries), Release Notes & Updates publisher, and Serial Keys & Licensing.',
-          },
-          {
-            lead: 'Secure client mode isolation',
-            detail:
-              'Standard school installations run in secure client mode and cannot access owner controls, other schools’ inquiries, or licensing management.',
-          },
-        ],
-      },
     ],
-    tip: 'If you ever forget your Master Administrator password, click Forgot Password? on the Owner Console sign-in screen and answer your nominated security question.',
+    tip: 'Switch to Online Mode before sending an inquiry so your message is delivered straight to the developer inbox.',
   },
   {
     id: 'troubleshooting',
@@ -784,12 +770,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Installing asks for School Name, School ID & Serial Number',
             detail:
-              'Before installing the Windows desktop app, connect to the internet and enter your assigned School Name, School ID, and Serial Number (PRG-XXXX-XXXX-XXXX) provided by the software owner. All three must match, and each key works once unless reactivated.',
-          },
-          {
-            lead: 'Forgot Mother Administrator password',
-            detail:
-              'On the Owner Console sign-in screen, click Forgot Password?, enter your Mother Admin username, and answer your nominated security question to set a new password.',
+              'Before installing the Windows desktop app, connect to the internet and enter your assigned School Name, School ID, and Serial Number (PRG-XXXX-XXXX-XXXX) provided by the software provider. All three must match, and each key works once unless reactivated.',
           },
           {
             lead: 'Want to clear old school name/signatories to set up a different school?',

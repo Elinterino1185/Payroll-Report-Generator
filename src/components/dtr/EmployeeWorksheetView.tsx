@@ -38,6 +38,7 @@ import {
 } from '../../utils/cscLeaveRules';
 import {
   FLEX_DEFAULTS,
+  formatCreditValue,
   formatHM,
   formatTime12h,
   getDedBreakdown,
@@ -79,6 +80,10 @@ interface EmployeeWorksheetViewProps {
   onUndo?: (employeeId: string) => void;
   onEmailEmployee?: (employeeId: string) => void;
   onUpdateEmployeePhoto?: (employeeId: string, photoDataUrl: string) => void;
+  onUpdateEmployeeCredits?: (
+    employeeId: string,
+    patch: { vscCredits?: number; vlCredits?: number; slCredits?: number }
+  ) => void;
   onNavigate?: (section: DtrAppSection) => void;
 }
 
@@ -162,6 +167,7 @@ export function EmployeeWorksheetView({
   onUndo,
   onEmailEmployee,
   onUpdateEmployeePhoto,
+  onUpdateEmployeeCredits,
   onNavigate,
 }: EmployeeWorksheetViewProps) {
   const [editingRemarkDay, setEditingRemarkDay] = useState<number | null>(null);
@@ -841,6 +847,187 @@ export function EmployeeWorksheetView({
             </div>
           </div>
         )}
+      </div>
+
+      {/* Leave / Service Credits Status (Auto-deducted from Sick Leave With Pay / VL-WP) */}
+      <div className="overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--app-border)] bg-[var(--app-surface-muted)] px-4 py-2">
+          <div className="text-xs font-semibold text-[var(--app-ink)]">
+            {active.leaveCredits.category === 'non_teaching'
+              ? 'Leave Credits Status (Non-Teaching — VL / SL)'
+              : 'Vacation Service Credits (VSC) Status (Teaching)'}
+          </div>
+          <div className="text-[11px] text-[var(--app-ink-muted)]">
+            {active.leaveCredits.category === 'non_teaching'
+              ? 'Automatically deducted when Sick Leave With Pay (SL-WP) or Vacation Leave With Pay (VL-WP) is tagged'
+              : 'Automatically deducted when Sick Leave With Pay (SL-WP) is tagged below'}
+          </div>
+        </div>
+        <div className="px-4 py-3">
+          {active.leaveCredits.category === 'non_teaching' ? (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {(
+                [
+                  {
+                    key: 'vlCredits' as const,
+                    label: 'Vacation Leave (VL) Credits',
+                    dedLabel: 'VL-WP',
+                    snap: active.leaveCredits.vl,
+                    raw: active.employee.vlCredits,
+                  },
+                  {
+                    key: 'slCredits' as const,
+                    label: 'Sick Leave (SL) Credits',
+                    dedLabel: 'SL-WP',
+                    snap: active.leaveCredits.sl,
+                    raw: active.employee.slCredits,
+                  },
+                ]
+              ).map(({ key, label, dedLabel, snap, raw }) => (
+                <div
+                  key={key}
+                  className={`rounded-lg border px-3.5 py-2.5 ${
+                    snap.shortfall > 0
+                      ? 'border-rose-300 bg-rose-50/50 dark:border-rose-500/40 dark:bg-rose-950/25'
+                      : 'border-[var(--app-border)] bg-[var(--app-surface-muted)]/40'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--app-ink)]">
+                      {label}
+                    </span>
+                    <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-sans text-[var(--app-ink-secondary)]">
+                        <span>Beginning:</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.25"
+                          placeholder="—"
+                          value={raw ?? ''}
+                          disabled={!onUpdateEmployeeCredits}
+                          onChange={(e) => {
+                            if (!onUpdateEmployeeCredits) return;
+                            const trimmed = e.target.value.trim();
+                            const n = Number(trimmed);
+                            onUpdateEmployeeCredits(active.employee.id, {
+                              [key]:
+                                trimmed !== '' && Number.isFinite(n) && n >= 0 ? n : undefined,
+                            });
+                          }}
+                          className="w-20 rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 text-right font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
+                        />
+                      </label>
+                      <span
+                        className={
+                          snap.deducted > 0
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-[var(--app-ink-muted)]'
+                        }
+                      >
+                        −{formatCreditValue(snap.deducted)} {dedLabel}
+                      </span>
+                      <span
+                        className={`font-bold ${
+                          snap.shortfall > 0
+                            ? 'text-rose-700 dark:text-rose-300'
+                            : 'text-teal-800 dark:text-teal-300'
+                        }`}
+                      >
+                        Bal: {formatCreditValue(snap.remaining)}
+                      </span>
+                    </div>
+                  </div>
+                  {snap.shortfall > 0 && (
+                    <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-rose-700 dark:text-rose-300">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Insufficient credits by{' '}
+                        <strong className="font-mono tabular-nums">
+                          {formatCreditValue(snap.shortfall)}
+                        </strong>{' '}
+                        day(s). Consider tagging excess day(s) as{' '}
+                        {key === 'slCredits' ? 'Sick Leave Without Pay' : 'Vacation Leave Without Pay'}.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div
+              className={`rounded-lg border px-3.5 py-2.5 ${
+                active.leaveCredits.vsc.shortfall > 0
+                  ? 'border-rose-300 bg-rose-50/50 dark:border-rose-500/40 dark:bg-rose-950/25'
+                  : 'border-[var(--app-border)] bg-[var(--app-surface-muted)]/40'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-semibold text-[var(--app-ink)]">
+                    Vacation Service Credits (VSC)
+                  </div>
+                  <div className="text-[11px] text-[var(--app-ink-muted)]">
+                    Included automatically in this teacher&apos;s DTR email summary.
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-4 font-mono text-xs tabular-nums">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-sans text-[var(--app-ink-secondary)]">
+                    <span>Beginning Balance:</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.25"
+                      placeholder="Not set"
+                      value={active.employee.vscCredits ?? ''}
+                      disabled={!onUpdateEmployeeCredits}
+                      onChange={(e) => {
+                        if (!onUpdateEmployeeCredits) return;
+                        const trimmed = e.target.value.trim();
+                        const n = Number(trimmed);
+                        onUpdateEmployeeCredits(active.employee.id, {
+                          vscCredits:
+                            trimmed !== '' && Number.isFinite(n) && n >= 0 ? n : undefined,
+                        });
+                      }}
+                      className="w-24 rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 text-right font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
+                    />
+                  </label>
+                  <span
+                    className={
+                      active.leaveCredits.vsc.deducted > 0
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : 'text-[var(--app-ink-muted)]'
+                    }
+                  >
+                    Deducted: −{formatCreditValue(active.leaveCredits.vsc.deducted)} SL-WP
+                  </span>
+                  <span
+                    className={`text-sm font-bold ${
+                      active.leaveCredits.vsc.shortfall > 0
+                        ? 'text-rose-700 dark:text-rose-300'
+                        : 'text-teal-800 dark:text-teal-300'
+                    }`}
+                  >
+                    Remaining: {formatCreditValue(active.leaveCredits.vsc.remaining)}
+                  </span>
+                </div>
+              </div>
+              {active.leaveCredits.vsc.shortfall > 0 && (
+                <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Insufficient VSC credits by{' '}
+                    <strong className="font-mono tabular-nums">
+                      {formatCreditValue(active.leaveCredits.vsc.shortfall)}
+                    </strong>{' '}
+                    day(s). Consider tagging excess day(s) as Sick Leave Without Pay.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Individual Mon–Fri Schedule from DataSet (at-a-glance comparison reference) */}

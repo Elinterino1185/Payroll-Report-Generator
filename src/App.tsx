@@ -1575,6 +1575,12 @@ export default function App() {
       let totalSkippedEntries = 0;
       const eventBreakdown: string[] = [];
 
+      const appliedTimestamp = new Date().toISOString();
+      const applyStatsByKey = new Map<
+        string,
+        { group: HolidayEntry['appliesTo']; filled: number; preserved: number }
+      >();
+
       for (const h of holidays) {
         if (h.day < 1 || h.day > daysInMonth) continue;
         let eventFilledCount = 0;
@@ -1616,7 +1622,7 @@ export default function App() {
               divisionAction: existingSheet?.divisionAction || 'n/a',
               sourceFileName: existingSheet?.sourceFileName,
               sourceFileDataUrl: existingSheet?.sourceFileDataUrl,
-              importedAt: existingSheet?.importedAt || new Date().toISOString(),
+              importedAt: existingSheet?.importedAt || appliedTimestamp,
             };
             eventFilledCount += 1;
             totalDaysUpdated += 1;
@@ -1626,8 +1632,15 @@ export default function App() {
           }
         }
 
+        const grp = h.appliesTo || 'all';
+        applyStatsByKey.set(`${h.day}::${grp}`, {
+          group: grp,
+          filled: eventFilledCount,
+          preserved: eventSkippedCount,
+        });
+
         eventBreakdown.push(
-          `${MONTH_NAMES[targetMonth - 1].slice(0, 3)} ${h.day} ${h.label} (${getHolidayTargetGroupLabel(h.appliesTo)}: ${eventFilledCount} filled${eventSkippedCount > 0 ? `, ${eventSkippedCount} preserved` : ''})`
+          `${MONTH_NAMES[targetMonth - 1].slice(0, 3)} ${h.day} ${h.label} (${getHolidayTargetGroupLabel(grp)}: ${eventFilledCount} filled${eventSkippedCount > 0 ? `, ${eventSkippedCount} preserved` : ''})`
         );
       }
 
@@ -1662,7 +1675,7 @@ export default function App() {
 
       const appliedLog: EventHistoryLogEntry = {
         id: `ev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        timestamp: new Date().toISOString(),
+        timestamp: appliedTimestamp,
         action: 'applied',
         periodMonth: targetMonth,
         periodYear: targetYear,
@@ -1671,10 +1684,29 @@ export default function App() {
         affectedEmployees: totalEmployeesUpdated,
         affectedDays: totalDaysUpdated,
       };
-      setSettings((prev) => ({
-        ...prev,
-        eventHistoryLog: [appliedLog, ...(prev.eventHistoryLog || [])].slice(0, 250),
-      }));
+      setSettings((prev) => {
+        const currentEvents = prev.holidaysByMonth?.[targetMonthKey] || [];
+        const updatedEvents = currentEvents.map((ev) => {
+          const grp = ev.appliesTo || 'all';
+          const stat = applyStatsByKey.get(`${ev.day}::${grp}`);
+          if (!stat) return ev;
+          return {
+            ...ev,
+            appliedAt: appliedTimestamp,
+            appliedGroup: grp,
+            appliedFilledCount: stat.filled,
+            appliedPreservedCount: stat.preserved,
+          };
+        });
+        return {
+          ...prev,
+          holidaysByMonth: {
+            ...prev.holidaysByMonth,
+            [targetMonthKey]: updatedEvents,
+          },
+          eventHistoryLog: [appliedLog, ...(prev.eventHistoryLog || [])].slice(0, 250),
+        };
+      });
 
       return {
         updatedEmployeesCount: totalEmployeesUpdated,
@@ -1719,6 +1751,15 @@ export default function App() {
       )
     );
     showToast(photoDataUrl ? 'Updated employee photo' : 'Removed employee photo');
+  };
+
+  const handleUpdateEmployeeCredits = (
+    employeeId: string,
+    patch: { vscCredits?: number; vlCredits?: number; slCredits?: number }
+  ) => {
+    setEmployees((prev) =>
+      prev.map((e) => (e.id === employeeId ? { ...e, ...patch } : e))
+    );
   };
 
   const handleExportWorkbook = () => {
@@ -2499,6 +2540,7 @@ export default function App() {
                 onUndo={handleUndoWorksheetEdit}
                 onEmailEmployee={(empId) => setWorksheetEmailEmployeeId(empId)}
                 onUpdateEmployeePhoto={handleUpdateEmployeePhoto}
+                onUpdateEmployeeCredits={handleUpdateEmployeeCredits}
                 onNavigate={(sec) => {
                   if (sec !== 'import-dtr') setPdfTargetEmployeeId(null);
                   setSection(sec);

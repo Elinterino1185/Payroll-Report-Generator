@@ -3,7 +3,9 @@ import {
   AlertCircle,
   Building2,
   CalendarDays,
+  Check,
   CheckCircle2,
+  Clock,
   Database,
   Download,
   Eye,
@@ -17,6 +19,7 @@ import {
   Lock,
   Moon,
   Palette,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -27,6 +30,7 @@ import {
   Upload,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
   EventHistoryLogEntry,
@@ -448,6 +452,10 @@ export function SettingsView({
   const [newHolidayDay, setNewHolidayDay] = useState(1);
   const [newHolidayLabel, setNewHolidayLabel] = useState('');
   const [newHolidayTargetGroup, setNewHolidayTargetGroup] = useState<HolidayTargetGroup>('all');
+  const [editingHolidayKey, setEditingHolidayKey] = useState<string | null>(null);
+  const [editHolidayDay, setEditHolidayDay] = useState<number>(1);
+  const [editHolidayLabel, setEditHolidayLabel] = useState<string>('');
+  const [editHolidayGroup, setEditHolidayGroup] = useState<HolidayTargetGroup>('all');
   const [plotNotice, setPlotNotice] = useState<{ type: 'ok' | 'warn'; text: string } | null>(null);
   const [applyNotice, setApplyNotice] = useState<string | null>(null);
 
@@ -457,6 +465,7 @@ export function SettingsView({
       if (initialTab === 'rules') {
         setPlotMonth(month);
         setPlotYear(year);
+        setEditingHolidayKey(null);
         setPlotNotice(null);
         setApplyNotice(null);
       }
@@ -476,6 +485,22 @@ export function SettingsView({
     },
     { all: 0, teachers: 0, non_teaching: 0, jhs: 0, shs: 0 }
   );
+
+  const appliedEventsCount = plotHolidays.filter(
+    (h) => h.appliedAt && (h.appliedGroup || 'all') === (h.appliesTo || 'all')
+  ).length;
+  const pendingEventsCount = plotHolidays.length - appliedEventsCount;
+
+  const formatAppliedTimestamp = (iso: string) => {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  };
 
   const handleAddHoliday = (e: React.FormEvent) => {
     e.preventDefault();
@@ -524,6 +549,77 @@ export function SettingsView({
     });
   };
 
+  const startEditHoliday = (target: HolidayEntry) => {
+    const grp = target.appliesTo || 'all';
+    setEditingHolidayKey(`${target.day}::${grp}`);
+    setEditHolidayDay(target.day);
+    setEditHolidayLabel(target.label);
+    setEditHolidayGroup(grp);
+  };
+
+  const cancelEditHoliday = () => {
+    setEditingHolidayKey(null);
+  };
+
+  const handleSaveEditHoliday = (original: HolidayEntry) => {
+    const nextLabel = editHolidayLabel.trim();
+    if (!nextLabel) return;
+    const oldGroup = original.appliesTo || 'all';
+    const nextDay = Math.max(1, Math.min(31, Math.round(editHolidayDay) || 1));
+    const nextGroup = editHolidayGroup;
+    const changed =
+      nextDay !== original.day || nextLabel !== original.label || nextGroup !== oldGroup;
+
+    if (!changed) {
+      setEditingHolidayKey(null);
+      return;
+    }
+
+    onUpdateSettings((prev) => {
+      const existing = prev.holidaysByMonth[plotMonthKey] || [];
+      const updated = [
+        ...existing.filter(
+          (h) =>
+            !(h.day === original.day && (h.appliesTo || 'all') === oldGroup) &&
+            !(h.day === nextDay && (h.appliesTo || 'all') === nextGroup)
+        ),
+        {
+          day: nextDay,
+          label: nextLabel,
+          appliesTo: nextGroup,
+          // Reset applied status after editing so user knows to re-apply
+        },
+      ].sort((a, b) => a.day - b.day || (a.appliesTo || 'all').localeCompare(b.appliesTo || 'all'));
+
+      const logItem = makeEventHistoryEntry({
+        action: 'updated',
+        periodMonth: plotMonth,
+        periodYear: plotYear,
+        summary: `Edited ${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${original.day}: ${original.label}`,
+        details: `Updated to ${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${nextDay}: ${nextLabel} (${getHolidayTargetGroupLabel(nextGroup)}). Re-apply to Dashboard to update blank DTR dates.`,
+        targetGroup: nextGroup,
+      });
+
+      return {
+        ...prev,
+        holidaysByMonth: {
+          ...prev.holidaysByMonth,
+          [plotMonthKey]: updated,
+        },
+        eventHistoryLog: [logItem, ...(prev.eventHistoryLog || [])].slice(
+          0,
+          MAX_EVENT_HISTORY_ITEMS
+        ),
+      };
+    });
+
+    setEditingHolidayKey(null);
+    setPlotNotice({
+      type: 'ok',
+      text: `Updated "${nextLabel}" (${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${nextDay}, ${plotYear} · ${getHolidayTargetGroupLabel(nextGroup)}). Click Apply Rules in Dashboard to apply changes to blank DTR dates.`,
+    });
+  };
+
   const handleUpdateHolidayGroup = (target: HolidayEntry, nextGroup: HolidayTargetGroup) => {
     const oldGroup = target.appliesTo || 'all';
     if (oldGroup === nextGroup) return;
@@ -534,7 +630,11 @@ export function SettingsView({
         .filter((h) => !(h.day === target.day && (h.appliesTo || 'all') === nextGroup))
         .map((h) =>
           h.day === target.day && (h.appliesTo || 'all') === oldGroup
-            ? { ...h, appliesTo: nextGroup }
+            ? {
+                day: h.day,
+                label: h.label,
+                appliesTo: nextGroup,
+              }
             : h
         )
         .sort((a, b) => a.day - b.day || (a.appliesTo || 'all').localeCompare(b.appliesTo || 'all'));
@@ -544,7 +644,7 @@ export function SettingsView({
         periodMonth: plotMonth,
         periodYear: plotYear,
         summary: `Changed group for ${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${target.day}: ${target.label}`,
-        details: `Changed from ${getHolidayTargetGroupLabel(oldGroup)} to ${getHolidayTargetGroupLabel(nextGroup)}.`,
+        details: `Changed from ${getHolidayTargetGroupLabel(oldGroup)} to ${getHolidayTargetGroupLabel(nextGroup)}. Re-apply to Dashboard to update blank DTR dates.`,
         targetGroup: nextGroup,
       });
 
@@ -562,7 +662,7 @@ export function SettingsView({
     });
     setPlotNotice({
       type: 'ok',
-      text: `Updated "${target.label}" (${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${target.day}) to apply to ${getHolidayTargetGroupLabel(nextGroup)}.`,
+      text: `Updated "${target.label}" (${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${target.day}) to apply to ${getHolidayTargetGroupLabel(nextGroup)}. Click Apply Rules in Dashboard to apply it.`,
     });
   };
 
@@ -1586,19 +1686,133 @@ export function SettingsView({
           ) : (
             plotHolidays.map((h) => {
               const grp = h.appliesTo || 'all';
+              const rowKey = `${h.day}::${grp}`;
+              const isEditing = editingHolidayKey === rowKey;
+              const isAppliedForCurrentGroup =
+                Boolean(h.appliedAt) && (h.appliedGroup || 'all') === grp;
+
+              if (isEditing) {
+                return (
+                  <div
+                    key={rowKey}
+                    className="grid grid-cols-1 gap-2 rounded-lg bg-[var(--app-surface-muted)]/70 px-3 py-2.5 sm:grid-cols-12 sm:items-end"
+                  >
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-medium text-[var(--app-ink-muted)]">Day</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={editHolidayDay}
+                        onChange={(e) => setEditHolidayDay(Number(e.target.value))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSaveEditHoliday(h);
+                          } else if (e.key === 'Escape') {
+                            cancelEditHoliday();
+                          }
+                        }}
+                        className="mt-0.5 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-5">
+                      <label className="block text-[10px] font-medium text-[var(--app-ink-muted)]">Holiday / Reason</label>
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editHolidayLabel}
+                        onChange={(e) => setEditHolidayLabel(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSaveEditHoliday(h);
+                          } else if (e.key === 'Escape') {
+                            cancelEditHoliday();
+                          }
+                        }}
+                        className="mt-0.5 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 text-xs text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-[10px] font-medium text-[var(--app-ink-muted)]">Applies To</label>
+                      <select
+                        value={editHolidayGroup}
+                        onChange={(e) => setEditHolidayGroup(e.target.value as HolidayTargetGroup)}
+                        className="mt-0.5 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1.5 text-xs font-medium text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+                      >
+                        {HOLIDAY_GROUP_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-center justify-end gap-1.5 sm:col-span-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveEditHoliday(h)}
+                        disabled={!editHolidayLabel.trim()}
+                        className="inline-flex items-center gap-1 rounded-md bg-teal-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelEditHoliday}
+                        title="Cancel editing"
+                        className="inline-flex items-center justify-center rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] p-1.5 text-[var(--app-ink-secondary)] hover:text-[var(--app-ink)]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
               return (
                 <div
-                  key={`${h.day}::${grp}`}
+                  key={rowKey}
                   className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
                 >
-                  <div className="min-w-0 flex-1">
-                    <span className="font-mono font-semibold text-[var(--app-ink)]">
-                      {MONTH_NAMES[plotMonth - 1].slice(0, 3)} {h.day}, {plotYear}
-                    </span>
-                    <span className="mx-2 text-[var(--app-ink-muted)]">·</span>
-                    <span className="text-[var(--app-ink-secondary)]">{h.label}</span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div>
+                      <span className="font-mono font-semibold text-[var(--app-ink)]">
+                        {MONTH_NAMES[plotMonth - 1].slice(0, 3)} {h.day}, {plotYear}
+                      </span>
+                      <span className="mx-2 text-[var(--app-ink-muted)]">·</span>
+                      <span className="text-[var(--app-ink-secondary)]">{h.label}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[10.5px]">
+                      {isAppliedForCurrentGroup ? (
+                        <span
+                          title={
+                            h.appliedAt
+                              ? `Last applied ${formatAppliedTimestamp(h.appliedAt)}`
+                              : undefined
+                          }
+                          className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50/90 px-2 py-0.5 font-medium text-emerald-800 dark:border-emerald-800 dark:bg-[#183127] dark:text-[#81d9b5]"
+                        >
+                          <CheckCircle2 className="h-3 w-3 shrink-0" />
+                          Applied to {getHolidayTargetGroupLabel(h.appliedGroup)}
+                          {typeof h.appliedFilledCount === 'number'
+                            ? ` · ${h.appliedFilledCount} filled`
+                            : ''}
+                          {typeof h.appliedPreservedCount === 'number' && h.appliedPreservedCount > 0
+                            ? `, ${h.appliedPreservedCount} preserved`
+                            : ''}
+                          {h.appliedAt ? ` · ${formatAppliedTimestamp(h.appliedAt)}` : ''}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded border border-amber-200/90 bg-amber-50/80 px-2 py-0.5 font-medium text-amber-800 dark:border-amber-800/80 dark:bg-[#2c2516] dark:text-[#ebd090]">
+                          <Clock className="h-3 w-3 shrink-0" />
+                          Not yet applied
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <select
                       value={grp}
                       aria-label={`Applies to for ${h.label}`}
@@ -1615,8 +1829,18 @@ export function SettingsView({
                     </select>
                     <button
                       type="button"
+                      onClick={() => startEditHoliday(h)}
+                      title="Edit event"
+                      aria-label={`Edit ${h.label}`}
+                      className="rounded p-1 text-[var(--app-ink-muted)] hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-[#193028] dark:hover:text-[#7fd4b8]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleRemoveHoliday(h)}
                       title="Remove event"
+                      aria-label={`Remove ${h.label}`}
                       className="rounded p-1 text-[var(--app-ink-muted)] hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/45 dark:hover:text-rose-200"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -1661,15 +1885,34 @@ export function SettingsView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-[var(--app-border)]/80 bg-[var(--app-surface-muted)]/60 px-3.5 py-2.5 text-[11px] text-[var(--app-ink-secondary)]">
-          <span className="font-semibold text-[var(--app-ink)]">
-            {MONTH_NAMES[plotMonth - 1]} {plotYear}: {plotHolidays.length} event{plotHolidays.length === 1 ? '' : 's'}
-          </span>
-          {HOLIDAY_GROUP_OPTIONS.filter((opt) => eventCountsByGroup[opt.value] > 0).map((opt) => (
-            <span key={opt.value} className="font-mono tabular-nums">
-              {opt.label}: <strong className="text-[var(--app-ink)]">{eventCountsByGroup[opt.value]}</strong>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-[var(--app-border)]/80 bg-[var(--app-surface-muted)]/60 px-3.5 py-2.5 text-[11px] text-[var(--app-ink-secondary)]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <span className="font-semibold text-[var(--app-ink)]">
+              {MONTH_NAMES[plotMonth - 1]} {plotYear}: {plotHolidays.length} event{plotHolidays.length === 1 ? '' : 's'}
             </span>
-          ))}
+            {HOLIDAY_GROUP_OPTIONS.filter((opt) => eventCountsByGroup[opt.value] > 0).map((opt) => (
+              <span key={opt.value} className="font-mono tabular-nums">
+                {opt.label}: <strong className="text-[var(--app-ink)]">{eventCountsByGroup[opt.value]}</strong>
+              </span>
+            ))}
+          </div>
+          {plotHolidays.length > 0 && (
+            <div className="flex items-center gap-2 font-mono tabular-nums">
+              <span className="text-emerald-700 dark:text-[#81d9b5]">
+                {appliedEventsCount} applied
+              </span>
+              <span className="text-[var(--app-ink-muted)]">·</span>
+              <span
+                className={
+                  pendingEventsCount > 0
+                    ? 'text-amber-700 dark:text-[#ebd090]'
+                    : 'text-[var(--app-ink-muted)]'
+                }
+              >
+                {pendingEventsCount} pending
+              </span>
+            </div>
+          )}
         </div>
 
         {applyNotice && (

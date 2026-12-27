@@ -159,6 +159,18 @@ export async function importDataSetFromExcel(
   const soloParentCol = findColIdx([/\bsolo\s*parent\b/, /\bsoloparent\b/]);
   const categoryCol = findColIdx([/\bpersonnel\s*(cat|type|class)/, /\bclassification\b/, /^category$/]);
   const scheduleTypeCol = findColIdx([/\bschedule\s*type\b/, /\bsched(ule)?\s*mode\b/, /\bwork\s*sched(ule)?\b/]);
+  const vscCol = findColIdx([/\bvsc\b/, /vacation\s*service\s*credit/, /service\s*credit/]);
+  const vlCol = findColIdx([/\bvl\s*credit/, /\bvacation\s*leave\s*credit/, /^vl$/]);
+  const slCol = findColIdx([/\bsl\s*credit/, /\bsick\s*leave\s*credit/, /^sl$/]);
+
+  const parseCreditNum = (raw: unknown): number | undefined => {
+    if (raw === undefined || raw === null) return undefined;
+    const str = String(raw).trim();
+    if (!str) return undefined;
+    const num = Number(str.replace(/,/g, ''));
+    if (!Number.isFinite(num) || num < 0) return undefined;
+    return Math.round(num * 1000) / 1000;
+  };
 
   const EMAIL_EXTRACT_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
   const extractEmailFromCell = (rIdx: number, cIdx: number): string => {
@@ -390,6 +402,9 @@ export async function importDataSetFromExcel(
     const gender = genderCol >= 0 ? parseGender(row[genderCol]) : undefined;
     const civilStatus = civilCol >= 0 ? parseCivilStatus(row[civilCol]) : undefined;
     const isSoloParent = soloParentCol >= 0 ? parseSoloParent(row[soloParentCol]) : undefined;
+    const vscCredits = vscCol >= 0 ? parseCreditNum(row[vscCol]) : undefined;
+    const vlCredits = vlCol >= 0 ? parseCreditNum(row[vlCol]) : undefined;
+    const slCredits = slCol >= 0 ? parseCreditNum(row[slCol]) : undefined;
 
     employees.push({
       id: `emp_${Date.now()}_${r}`,
@@ -403,6 +418,9 @@ export async function importDataSetFromExcel(
       ...(gender ? { gender } : {}),
       ...(civilStatus ? { civilStatus } : {}),
       ...(isSoloParent !== undefined ? { isSoloParent } : {}),
+      ...(vscCredits !== undefined ? { vscCredits } : {}),
+      ...(vlCredits !== undefined ? { vlCredits } : {}),
+      ...(slCredits !== undefined ? { slCredits } : {}),
       status: 'P',
       basicMonthlySalary,
       peraAca: defaultPeraAca,
@@ -1559,11 +1577,13 @@ export function exportDepEdWorkbook(
       { width: 26 }, { width: 12 }, { width: 18 }, { width: 8 }, { width: 15 }, { width: 12 }, { width: 24 },
       ...Array.from({ length: 20 }, () => ({ width: 10 })),
       { width: 14 }, { width: 10 }, { width: 12 }, { width: 12 },
+      { width: 12 }, { width: 12 }, { width: 12 },
     ];
     const dsH1 = wsDataSet.addRow([
       'NAME', 'Emp. No.', 'Position Title', 'Dept.', 'Basic Monthly Salary', 'DOB', 'Email Address',
       'Monday', '', '', '', 'Tuesday', '', '', '', 'Wednesday', '', '', '', 'Thursday', '', '', '', 'Friday', '', '', '',
       'Category', 'Gender', 'Civil Status', 'Solo Parent',
+      'VSC Credits', 'VL Credits', 'SL Credits',
     ]);
     const dsH2 = wsDataSet.addRow([
       '', '', '', '', '', '', '',
@@ -1573,6 +1593,7 @@ export function exportDepEdWorkbook(
       'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
       'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
       '', '', '', '',
+      '', '', '',
     ]);
     dsH1.font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: HEADER_BLUE_ARGB } };
     dsH2.font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: HEADER_BLUE_ARGB } };
@@ -1593,11 +1614,14 @@ export function exportDepEdWorkbook(
         e.gender && e.gender !== 'unspecified' ? e.gender.charAt(0).toUpperCase() + e.gender.slice(1) : '',
         e.civilStatus && e.civilStatus !== 'unspecified' ? e.civilStatus.charAt(0).toUpperCase() + e.civilStatus.slice(1) : '',
         e.isSoloParent ? 'Yes' : '',
+        e.vscCredits ?? '',
+        e.vlCredits ?? '',
+        e.slCredits ?? '',
       ]);
       row.font = { name: REPORT_FONT, size: 8.5 };
       row.getCell(5).numFmt = '#,##0.00';
     });
-    applyThinGridBorders(wsDataSet, 1, wsDataSet.rowCount, 1, 31);
+    applyThinGridBorders(wsDataSet, 1, wsDataSet.rowCount, 1, 34);
 
     // 3. Dedicated worksheet per employee
     const usedNames = new Set<string>([
@@ -1906,17 +1930,20 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
     { width: 14 }, // AD: Civil Status
     { width: 12 }, // AE: Solo Parent
     { width: 14 }, // AF: Schedule Type
+    { width: 14 }, // AG: VSC Credits (Teachers)
+    { width: 13 }, // AH: VL Credits (Non-Teaching)
+    { width: 13 }, // AI: SL Credits (Non-Teaching)
   ];
 
   // Row 1: Beginner-friendly title banner
   const titleRow = ws.addRow([
     'EMPLOYEES DATASET TEMPLATE — Type your school staff starting at Row 5, save this file, then upload it in Step 01 (DataSet).',
   ]);
-  ws.mergeCells(1, 1, 1, 32);
+  ws.mergeCells(1, 1, 1, 35);
   titleRow.height = 26;
   titleRow.font = { name: REPORT_FONT, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
   titleRow.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
-  for (let c = 1; c <= 32; c++) {
+  for (let c = 1; c <= 35; c++) {
     titleRow.getCell(c).fill = {
       type: 'pattern',
       pattern: 'solid',
@@ -1972,6 +1999,9 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
     'Civil Status',
     'Solo Parent',
     'Schedule Type',
+    'VSC Credits',
+    'VL Credits',
+    'SL Credits',
   ]);
   const hdr2 = ws.addRow([
     '', '', '', '', '', '', '',
@@ -1981,6 +2011,7 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
     'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
     'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
     '', '', '', '', '',
+    'Teaching', 'NTP', 'NTP',
   ]);
 
   hdr1.height = 20;
@@ -2000,7 +2031,7 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
   }
 
   for (let r = 3; r <= 4; r++) {
-    for (let c = 1; c <= 32; c++) {
+    for (let c = 1; c <= 35; c++) {
       ws.getCell(r, c).fill = {
         type: 'pattern',
         pattern: 'solid',
@@ -2012,13 +2043,16 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
   // Rows 5..54: Clean ready-to-fill employee entry rows
   const totalTemplateRows = 50;
   for (let i = 0; i < totalTemplateRows; i++) {
-    const row = ws.addRow(new Array(32).fill(''));
+    const row = ws.addRow(new Array(35).fill(''));
     row.height = 20;
     row.font = { name: REPORT_FONT, size: 9.5, color: { argb: BLACK_ARGB } };
     row.alignment = { vertical: 'middle' };
     row.getCell(2).numFmt = '@'; // Preserve leading zeros in Emp No.
     row.getCell(5).numFmt = '#,##0.00';
     row.getCell(6).numFmt = '@'; // Preserve YYYY-MM-DD text
+    row.getCell(33).numFmt = '0.##';
+    row.getCell(34).numFmt = '0.##';
+    row.getCell(35).numFmt = '0.##';
 
     row.getCell(4).dataValidation = {
       type: 'list',
@@ -2052,7 +2086,7 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
     };
   }
 
-  applyThinGridBorders(ws, 3, 4 + totalTemplateRows, 1, 32);
+  applyThinGridBorders(ws, 3, 4 + totalTemplateRows, 1, 35);
 
   const buffer = await wb.xlsx.writeBuffer();
   triggerExcelDownload(buffer, 'Employees DataSet Template.xlsx');

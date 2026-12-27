@@ -1,4 +1,4 @@
-export const DEPED_SEAL_SRC = './deped-seal.jpg';
+export const DEPED_SEAL_SRC = './assets/aistudio/image_91925005.png';
 
 let cachedDepEdSealDataUrl: string | null = null;
 let sealLoadPromise: Promise<string | null> | null = null;
@@ -19,8 +19,8 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 }
 
 /**
- * Loads the official DepEd circular seal from /public/deped-seal.jpg as a base64
- * data URL for embedding inside downloaded Excel (.xlsx) and PDF Transmittal reports.
+ * Loads the official DepEd circular seal from /public/assets/aistudio/image_91925005.png
+ * as a base64 data URL for embedding inside downloaded Excel (.xlsx) and PDF Transmittal reports.
  */
 export async function loadDepEdSealDataUrl(): Promise<string | null> {
   if (cachedDepEdSealDataUrl) return cachedDepEdSealDataUrl;

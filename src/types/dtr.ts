@@ -59,6 +59,10 @@ export interface SchoolEmployee {
   flexOutStart?: string;       // Earliest flex departure, e.g. "16:00"
   flexOutEnd?: string;         // Latest flex departure, e.g. "18:00"
   photoDataUrl?: string;       // Optional compact JPEG/PNG/WebP employee portrait
+  // Leave / Service Credits (Beginning / Available balance in days)
+  vscCredits?: number;         // Teachers: Vacation Service Credits (deducted by Sick Leave With Pay)
+  vlCredits?: number;          // Non-Teaching: Vacation Leave credits (deducted by Vacation Leave With Pay)
+  slCredits?: number;          // Non-Teaching: Sick Leave credits (deducted by Sick Leave With Pay)
   schedule: WeeklySchedule;
 }
 
@@ -113,6 +117,10 @@ export interface HolidayEntry {
   day: number;
   label: string;
   appliesTo?: HolidayTargetGroup; // Defaults to 'all' for backwards compatibility
+  appliedAt?: string; // ISO timestamp when last applied to Dashboard
+  appliedGroup?: HolidayTargetGroup; // Group it was applied to
+  appliedFilledCount?: number; // Blank DTR dates filled on last apply
+  appliedPreservedCount?: number; // Existing punch/entry dates preserved on last apply
 }
 
 export type EventHistoryAction =
@@ -226,9 +234,26 @@ export interface ComputedEmployeeSummary {
   remarksText: string; // "With Full Pay" when no deduction, else DIVISION ACTION
   schoolAssignment?: string; // Transmittal School/Assignment column
   statusNote?: PersonnelStatusNote; // Optional merged movement/separation note for MPWRS & Form 7
+  leaveCredits: EmployeeLeaveCreditsStatus;
   sourceFileName?: string;
   sourceFileDataUrl?: string;
   importedAt?: string;
+}
+
+export interface CreditBalanceSnapshot {
+  beginning?: number; // Undefined if not encoded yet
+  deducted: number;   // Days tagged this period (SL-WP for VSC/SL, VL-WP for VL)
+  remaining?: number; // beginning - deducted (clamped >= 0)
+  shortfall: number;  // > 0 if deducted exceeds beginning balance
+}
+
+export interface EmployeeLeaveCreditsStatus {
+  category: PersonnelCategory;
+  slWithPayDays: number;
+  vlWithPayDays: number;
+  vsc: CreditBalanceSnapshot; // Used by Teaching personnel
+  vl: CreditBalanceSnapshot;  // Used by Non-Teaching personnel
+  sl: CreditBalanceSnapshot;  // Used by Non-Teaching personnel
 }
 
 export interface ParsedDtrRecordFromApi {
