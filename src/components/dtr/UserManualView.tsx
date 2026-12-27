@@ -524,7 +524,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Step 3 — Use any school, DepEd, or Gmail account',
             detail:
-              'Click Email DTRs on the Dashboard to send to multiple staff, or click Email Employee inside a specific Employee Worksheet to email just that person. The sender email defaults to the email entered during first-time setup and can be changed anytime.',
+              'Click Email DTRs on the Dashboard to send to multiple staff, or click Email Employee inside a specific Employee Worksheet to email just that person. The sender email defaults to the email entered during first-time setup and can be changed anytime. Only the employee’s individual DTR (the uploaded source file or Civil Service Form 48 DTR) is attached—administrative reports like Form 7 and MPWRS are never attached to employee emails. The email includes the official 3-business-day correction window.',
           },
         ],
       },

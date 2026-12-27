@@ -94,7 +94,7 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 1. Make sure each employee’s email address is filled in under **DataSet** (read automatically from your DataSet Excel file).
 2. Switch the bottom-left toggle to **Online Mode**.
 3. Click **Email DTRs** on the **Dashboard** to send to multiple staff, or click **Email Employee** inside a specific **Employee Worksheet** to email just that employee.
-4. Sign in with any school, DepEd, or personal Google account, review the list, and click **Send**. The email automatically attaches **both** the generated DTR summary report PDF and the original uploaded source DTR document for easy downloading by the employee.
+4. Sign in with any school, DepEd, or personal Google account, review the list, and click **Send**. The email attaches **only** the individual DTR (the uploaded source DTR or Civil Service Form 48 DTR)—administrative payroll reports (Form 7, MPWRS, Transmittals) are strictly excluded from employee emails. The email body provides the official notice instructing staff to submit any written justification and accomplished Manual DTR within three (3) business days from receipt.
 
 ---
 

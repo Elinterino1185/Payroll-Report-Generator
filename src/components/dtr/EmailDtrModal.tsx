@@ -544,7 +544,7 @@ export function EmailDtrModal({
                       )}
                 </div>
                 <p className="mt-1">
-                  Auto-drafted email includes each employee&apos;s daily AM/PM logs, deductions, and Form 7 remarks — plus the Manual DTR correction notice below. Customize the wording anytime above if needed.
+                  Auto-drafted email includes each employee&apos;s daily AM/PM logs, deductions, and Form 7 remarks — plus the Manual DTR correction notice. Attachment is strictly the individual DTR (uploaded source DTR or Civil Service Form 48; administrative payroll reports like Form 7 or MPWRS are never attached).
                 </p>
               </div>
 
@@ -593,7 +593,7 @@ export function EmailDtrModal({
                       Correction / Manual DTR Instructions
                     </label>
                     <textarea
-                      rows={2}
+                      rows={4}
                       value={emailTemplate.correctionNote}
                       onChange={(e) => updateTemplate({ correctionNote: e.target.value })}
                       className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 text-xs text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"

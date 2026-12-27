@@ -1,4 +1,4 @@
-import { buildAllReportsPdfDoc } from './allReportsPdf';
+import { jsPDF } from 'jspdf';
 import { loadDepEdSealDataUrl } from './depedSeal';
 import { initializeApp, getApps } from 'firebase/app';
 import {
@@ -198,7 +198,7 @@ export const DEFAULT_DTR_EMAIL_TEMPLATE: DtrEmailTemplate = {
   openingNote:
     'Please review your recorded daily AM/PM timestamps, absences, and deductions carefully.',
   correctionNote:
-    'If you notice any missing punch, discrepancy, or error requiring correction, please reply directly to this email with your written justification and attach/accomplish the Manual DTR form for verification and adjustment.',
+    'If you notice any missing punch, discrepancy, or error requiring correction, please reply directly within three (3) business days from receipt of this email with your written justification and supporting documents. Attach the accomplished Manual DTR form for verification and adjustment. Otherwise, it will be deemed final and reported accordingly to the payroll report for the period covered. No further disputes shall be entertained once submitted to the higher office.',
 };
 
 const STORAGE_DTR_EMAIL_TEMPLATE = 'payroll_reports_dtr_email_template_v1';
@@ -208,6 +208,15 @@ export function loadSavedEmailTemplate(): DtrEmailTemplate {
     const raw = localStorage.getItem(STORAGE_DTR_EMAIL_TEMPLATE);
     if (!raw) return DEFAULT_DTR_EMAIL_TEMPLATE;
     const parsed = JSON.parse(raw) as Partial<DtrEmailTemplate>;
+    const savedCorrection =
+      typeof parsed.correctionNote === 'string' ? parsed.correctionNote.trim() : '';
+
+    // If stored template uses the previous shorter default, automatically upgrade to the new official policy
+    const isOldDefault =
+      !savedCorrection ||
+      savedCorrection ===
+        'If you notice any missing punch, discrepancy, or error requiring correction, please reply directly to this email with your written justification and attach/accomplish the Manual DTR form for verification and adjustment.';
+
     return {
       subjectTemplate:
         typeof parsed.subjectTemplate === 'string' && parsed.subjectTemplate.trim()
@@ -217,10 +226,9 @@ export function loadSavedEmailTemplate(): DtrEmailTemplate {
         typeof parsed.openingNote === 'string' && parsed.openingNote.trim()
           ? parsed.openingNote
           : DEFAULT_DTR_EMAIL_TEMPLATE.openingNote,
-      correctionNote:
-        typeof parsed.correctionNote === 'string' && parsed.correctionNote.trim()
-          ? parsed.correctionNote
-          : DEFAULT_DTR_EMAIL_TEMPLATE.correctionNote,
+      correctionNote: isOldDefault
+        ? DEFAULT_DTR_EMAIL_TEMPLATE.correctionNote
+        : savedCorrection,
     };
   } catch {
     return DEFAULT_DTR_EMAIL_TEMPLATE;
@@ -443,6 +451,220 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
+export function buildCivilServiceForm48Pdf(
+  summary: ComputedEmployeeSummary,
+  settings: SchoolSettings,
+  month: number,
+  year: number
+): jsPDF {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'pt',
+    format: 'letter', // 612 x 792 pt
+    compress: true,
+  });
+
+  const emp = summary.employee;
+  const monthName = MONTH_NAMES[month - 1];
+
+  // Header
+  doc.setFont('times', 'italic');
+  doc.setFontSize(8);
+  doc.text('Civil Service Form No. 48', 306, 38, { align: 'center' });
+
+  doc.setFont('times', 'bold');
+  doc.setFontSize(13);
+  doc.text('DAILY TIME RECORD', 306, 54, { align: 'center' });
+
+  doc.setFont('times', 'normal');
+  doc.setFontSize(8);
+  doc.text('-----o0o-----', 306, 66, { align: 'center' });
+
+  doc.setFont('times', 'bold');
+  doc.setFontSize(11);
+  doc.text(emp.name, 306, 82, { align: 'center' });
+  const nameW = Math.max(160, doc.getTextWidth(emp.name) + 20);
+  doc.setLineWidth(0.75);
+  doc.line(306 - nameW / 2, 85, 306 + nameW / 2, 85);
+
+  doc.setFont('times', 'italic');
+  doc.setFontSize(7.5);
+  doc.text('(Name)', 306, 94, { align: 'center' });
+
+  doc.setFont('times', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(`For the month of: ${monthName} ${year}`, 306, 107, { align: 'center' });
+
+  doc.setFontSize(7);
+  doc.text(
+    'Official hours for arrival and departure: Regular days: 8:00 AM - 12:00 PM / 1:00 PM - 5:00 PM | Saturdays: None',
+    306,
+    119,
+    { align: 'center' }
+  );
+
+  // Table setup
+  const startX = 66;
+  const startY = 128;
+  const colWidths = [24, 60, 60, 60, 60, 48, 48, 120]; // Total = 480 pt
+  const rowHeight = 13.5;
+  const totalW = 480;
+
+  // Header Row: Day | A.M. | P.M. | Undertime | Remarks
+  doc.setFillColor(245, 245, 245);
+  doc.rect(startX, startY, totalW, 20, 'F');
+  doc.setDrawColor(80, 80, 80);
+  doc.setLineWidth(0.5);
+  doc.rect(startX, startY, totalW, 20);
+
+  doc.setFont('times', 'bold');
+  doc.setFontSize(7.5);
+  doc.text('Day', startX + 12, startY + 13, { align: 'center' });
+  doc.text('A.M.', startX + 24 + 60, startY + 9, { align: 'center' });
+  doc.text('P.M.', startX + 144 + 60, startY + 9, { align: 'center' });
+  doc.text('UNDERTIME', startX + 264 + 48, startY + 9, { align: 'center' });
+  doc.text('REMARKS / STATUS', startX + 360 + 60, startY + 13, { align: 'center' });
+
+  // Subheaders: Arrival | Departure | Arrival | Departure | Hours | Minutes
+  doc.setFontSize(6.5);
+  doc.text('Arrival', startX + 24 + 30, startY + 18, { align: 'center' });
+  doc.text('Departure', startX + 84 + 30, startY + 18, { align: 'center' });
+  doc.text('Arrival', startX + 144 + 30, startY + 18, { align: 'center' });
+  doc.text('Departure', startX + 204 + 30, startY + 18, { align: 'center' });
+  doc.text('Hours', startX + 264 + 24, startY + 18, { align: 'center' });
+  doc.text('Mins', startX + 312 + 24, startY + 18, { align: 'center' });
+
+  // Draw col vertical lines in header
+  let curX = startX;
+  for (const w of colWidths) {
+    curX += w;
+    if (curX < startX + totalW) {
+      doc.line(curX, startY, curX, startY + 20);
+    }
+  }
+
+  // Days 1 to 31
+  let y = startY + 20;
+  let totalUndertimeMins = 0;
+
+  for (let dayNum = 1; dayNum <= 31; dayNum++) {
+    const dayData = summary.days.find((d) => d.day === dayNum);
+    const dayMins = dayData
+      ? dayData.amLateMins + dayData.amUtMins + dayData.pmLateMins + dayData.pmUtMins
+      : 0;
+    totalUndertimeMins += dayMins;
+
+    const utHours = dayMins >= 60 ? String(Math.floor(dayMins / 60)) : '';
+    const utRemMins = dayMins > 0 ? String(dayMins % 60) : '';
+
+    let remark = '';
+    if (dayData) {
+      if (dayData.status === 'weekend') {
+        remark = dayData.weekdayLabel === 'Saturday' ? 'Saturday' : 'Sunday';
+      } else if (dayData.status === 'holiday') {
+        remark = dayData.note || 'Holiday';
+      } else if (dayData.status === 'absent') {
+        remark = dayData.note || 'Absent';
+      } else if (dayData.entry.rawRemark) {
+        remark = dayData.entry.rawRemark;
+      }
+    }
+
+    doc.rect(startX, y, totalW, rowHeight);
+
+    let cellX = startX;
+    colWidths.forEach((w, colIdx) => {
+      if (colIdx < colWidths.length - 1) {
+        doc.line(cellX + w, y, cellX + w, y + rowHeight);
+      }
+      cellX += w;
+    });
+
+    doc.setFont('times', 'normal');
+    doc.setFontSize(7.5);
+
+    // Day number
+    doc.text(String(dayNum), startX + 12, y + 9.5, { align: 'center' });
+
+    if (dayData && dayData.status !== 'weekend' && dayData.status !== 'holiday' && dayData.status !== 'absent') {
+      const amIn = formatTime12h(dayData.entry.amIn) || '';
+      const amOut = formatTime12h(dayData.entry.amOut) || '';
+      const pmIn = formatTime12h(dayData.entry.pmIn) || '';
+      const pmOut = formatTime12h(dayData.entry.pmOut) || '';
+      doc.text(amIn, startX + 24 + 30, y + 9.5, { align: 'center' });
+      doc.text(amOut, startX + 84 + 30, y + 9.5, { align: 'center' });
+      doc.text(pmIn, startX + 144 + 30, y + 9.5, { align: 'center' });
+      doc.text(pmOut, startX + 204 + 30, y + 9.5, { align: 'center' });
+      if (utHours) doc.text(utHours, startX + 264 + 24, y + 9.5, { align: 'center' });
+      if (utRemMins) doc.text(utRemMins, startX + 312 + 24, y + 9.5, { align: 'center' });
+    }
+
+    if (remark) {
+      doc.setFontSize(6.5);
+      doc.text(remark.slice(0, 32), startX + 364, y + 9.5);
+      doc.setFontSize(7.5);
+    }
+
+    y += rowHeight;
+  }
+
+  // TOTAL Row
+  doc.setFillColor(245, 245, 245);
+  doc.rect(startX, y, totalW, 16, 'F');
+  doc.rect(startX, y, totalW, 16);
+  let totalCellX = startX;
+  colWidths.forEach((w, colIdx) => {
+    if (colIdx < colWidths.length - 1) {
+      doc.line(totalCellX + w, y, totalCellX + w, y + 16);
+    }
+    totalCellX += w;
+  });
+
+  doc.setFont('times', 'bold');
+  doc.setFontSize(7.5);
+  doc.text('TOTAL', startX + 144, y + 11, { align: 'center' });
+  const totHrs = Math.floor(totalUndertimeMins / 60);
+  const totRemMins = totalUndertimeMins % 60;
+  if (totHrs > 0) doc.text(String(totHrs), startX + 264 + 24, y + 11, { align: 'center' });
+  if (totRemMins > 0) doc.text(String(totRemMins), startX + 312 + 24, y + 11, { align: 'center' });
+
+  // Certification Footer
+  const certY = y + 26;
+  doc.setFont('times', 'italic');
+  doc.setFontSize(7.5);
+  doc.text(
+    'I certify on my honor that the above is a true and correct report of the hours of work performed, record of which was made daily at the time of arrival and departure from office.',
+    startX,
+    certY,
+    { maxWidth: totalW }
+  );
+
+  const sigY = certY + 36;
+  doc.setLineWidth(0.5);
+  doc.line(startX + 280, sigY, startX + 460, sigY);
+  doc.setFont('times', 'normal');
+  doc.setFontSize(7.5);
+  doc.text('Signature of Employee', startX + 370, sigY + 10, { align: 'center' });
+
+  const verY = sigY + 22;
+  doc.setFont('times', 'italic');
+  doc.setFontSize(7.5);
+  doc.text('Verified as to the prescribed office hours:', startX, verY);
+
+  const headY = verY + 26;
+  const headName = settings.certifiedByName || settings.preparedByName || 'School Head';
+  const headTitle = settings.certifiedByTitle || settings.preparedByTitle || 'Principal';
+  doc.line(startX, headY, startX + 200, headY);
+  doc.setFont('times', 'bold');
+  doc.setFontSize(8.5);
+  doc.text(headName, startX + 100, headY + 10, { align: 'center' });
+  doc.setFont('times', 'normal');
+  doc.setFontSize(7.5);
+  doc.text(headTitle, startX + 100, headY + 20, { align: 'center' });
+
+  return doc;
+}
+
 export async function sendEmployeeDtrEmail(
   summary: ComputedEmployeeSummary,
   settings: SchoolSettings,
@@ -468,15 +690,10 @@ export async function sendEmployeeDtrEmail(
     template
   );
 
-  // 1. Build individual report PDF attachment
-  const reportDoc = buildAllReportsPdfDoc([summary], settings, month, year, false);
-  const reportPdfBytes = reportDoc.output('arraybuffer');
-  const reportPdfBase64 = arrayBufferToBase64(reportPdfBytes);
+  // Attachment: ONLY the DTR is attached. Do not include Form 7, MPWRS, Transmittals or other reports.
+  let dtrAttachment: { filename: string; mimeType: string; base64Data: string } | null = null;
   const safeName = (summary.employee.name || 'Employee').replace(/[^a-zA-Z0-9]/g, '_');
-  const reportFilename = `DTR_Summary_${safeName}_${MONTH_NAMES[month - 1]}_${year}.pdf`;
 
-  // 2. Original uploaded DTR source attachment if present
-  let sourceAttachment: { filename: string; mimeType: string; base64Data: string } | null = null;
   if (summary.sourceFileDataUrl) {
     const parts = summary.sourceFileDataUrl.split(',');
     if (parts.length === 2) {
@@ -484,9 +701,22 @@ export async function sendEmployeeDtrEmail(
       const mimeType = mimeMatch ? mimeMatch[1] : 'application/pdf';
       const base64Data = parts[1];
       const ext = mimeType.includes('image') ? 'jpg' : 'pdf';
-      const filename = summary.sourceFileName || `Original_DTR_${safeName}.${ext}`;
-      sourceAttachment = { filename, mimeType, base64Data };
+      const filename = summary.sourceFileName || `DTR_${safeName}.${ext}`;
+      dtrAttachment = { filename, mimeType, base64Data };
     }
+  }
+
+  // Fallback: If no uploaded source DTR file is saved, generate the official Civil Service Form 48 DTR
+  if (!dtrAttachment) {
+    const form48Doc = buildCivilServiceForm48Pdf(summary, settings, month, year);
+    const form48Bytes = form48Doc.output('arraybuffer');
+    const form48Base64 = arrayBufferToBase64(form48Bytes);
+    const filename = `Form48_DTR_${safeName}_${MONTH_NAMES[month - 1]}_${year}.pdf`;
+    dtrAttachment = {
+      filename,
+      mimeType: 'application/pdf',
+      base64Data: form48Base64,
+    };
   }
 
   const mixedBoundary = `mixed_boundary_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -514,24 +744,17 @@ export async function sendEmployeeDtrEmail(
     htmlBody,
     '',
     `--${altBoundary}--`,
-    '',
-    `--${mixedBoundary}`,
-    `Content-Type: application/pdf; name="${reportFilename}"`,
-    'Content-Transfer-Encoding: base64',
-    `Content-Disposition: attachment; filename="${reportFilename}"`,
-    '',
-    reportPdfBase64,
   ];
 
-  if (sourceAttachment) {
+  if (dtrAttachment) {
     mimeParts.push(
       '',
       `--${mixedBoundary}`,
-      `Content-Type: ${sourceAttachment.mimeType}; name="${sourceAttachment.filename}"`,
+      `Content-Type: ${dtrAttachment.mimeType}; name="${dtrAttachment.filename}"`,
       'Content-Transfer-Encoding: base64',
-      `Content-Disposition: attachment; filename="${sourceAttachment.filename}"`,
+      `Content-Disposition: attachment; filename="${dtrAttachment.filename}"`,
       '',
-      sourceAttachment.base64Data
+      dtrAttachment.base64Data
     );
   }
 
