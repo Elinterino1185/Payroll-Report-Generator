@@ -64,8 +64,22 @@ app.use((_req: Request, res: Response, next: express.NextFunction) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
-app.use(express.json({ limit: '1mb' }));
+const defaultJsonParser = express.json({ limit: '1mb' });
 const largeJsonParser = express.json({ limit: '150mb' });
+const LARGE_JSON_ROUTES = new Set([
+  'PUT:/api/db/workspace',
+  'PUT:/api/db/sheets',
+  'POST:/api/db/history',
+  'POST:/api/db/import-file',
+  'POST:/api/parse-dtr',
+]);
+app.use((req: Request, res: Response, next: express.NextFunction) => {
+  if (LARGE_JSON_ROUTES.has(`${req.method}:${req.path}`)) {
+    next();
+    return;
+  }
+  defaultJsonParser(req, res, next);
+});
 
 // Track DAILY quota exhaustion per model so we never stampede a 20/day fallback model
 const modelCooldownUntil = new Map<string, number>();
