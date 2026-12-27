@@ -174,6 +174,8 @@ export async function parseDtrFilesBatch(
       const mimeTypeGuess = guessMimeType(file);
       const isPdf = mimeTypeGuess === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
+      const sourceFileDataUrl = await readFileAsDataUrl(file).catch(() => undefined);
+
       // 1. Offline-first path: try deterministic local PDF text extraction first (no internet needed)
       let hadSelectableText = false;
       let localParseError: string | null = null;
@@ -192,7 +194,7 @@ export async function parseDtrFilesBatch(
             result = {
               ok: true,
               fileName: file.name,
-              records: usableRecords,
+              records: usableRecords.map((rec) => ({ ...rec, sourceFileDataUrl })),
             };
             options.onItemComplete?.(result, index);
             return result;
@@ -254,10 +256,11 @@ export async function parseDtrFilesBatch(
           error: errorText,
         };
       } else {
+        const payloadRecords = payload.records || [];
         result = {
           ok: true,
           fileName: file.name,
-          records: payload.records || [],
+          records: payloadRecords.map((rec) => ({ ...rec, sourceFileDataUrl })),
         };
       }
     } catch (err) {

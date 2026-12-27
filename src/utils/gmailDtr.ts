@@ -433,6 +433,16 @@ export function buildEmployeeDtrEmail(
   };
 }
 
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  let binary = '';
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
 export async function sendEmployeeDtrEmail(
   summary: ComputedEmployeeSummary,
   settings: SchoolSettings,
@@ -457,29 +467,77 @@ export async function sendEmployeeDtrEmail(
     year,
     template
   );
-  const boundary = `dtr_boundary_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
-  const rawMime = [
+  // 1. Build individual report PDF attachment
+  const reportDoc = buildAllReportsPdfDoc([summary], settings, month, year, false);
+  const reportPdfBytes = reportDoc.output('arraybuffer');
+  const reportPdfBase64 = arrayBufferToBase64(reportPdfBytes);
+  const safeName = (summary.employee.name || 'Employee').replace(/[^a-zA-Z0-9]/g, '_');
+  const reportFilename = `DTR_Summary_${safeName}_${MONTH_NAMES[month - 1]}_${year}.pdf`;
+
+  // 2. Original uploaded DTR source attachment if present
+  let sourceAttachment: { filename: string; mimeType: string; base64Data: string } | null = null;
+  if (summary.sourceFileDataUrl) {
+    const parts = summary.sourceFileDataUrl.split(',');
+    if (parts.length === 2) {
+      const mimeMatch = parts[0].match(/:(.*?);/);
+      const mimeType = mimeMatch ? mimeMatch[1] : 'application/pdf';
+      const base64Data = parts[1];
+      const ext = mimeType.includes('image') ? 'jpg' : 'pdf';
+      const filename = summary.sourceFileName || `Original_DTR_${safeName}.${ext}`;
+      sourceAttachment = { filename, mimeType, base64Data };
+    }
+  }
+
+  const mixedBoundary = `mixed_boundary_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  const altBoundary = `alt_boundary_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
+  const mimeParts: string[] = [
     `To: ${recipient}`,
     `Subject: ${encodeMimeHeaderUtf8(subject)}`,
     'MIME-Version: 1.0',
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
     '',
-    `--${boundary}`,
+    `--${mixedBoundary}`,
+    `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+    '',
+    `--${altBoundary}`,
     'Content-Type: text/plain; charset="UTF-8"',
     'Content-Transfer-Encoding: 8bit',
     '',
     plainText,
     '',
-    `--${boundary}`,
+    `--${altBoundary}`,
     'Content-Type: text/html; charset="UTF-8"',
     'Content-Transfer-Encoding: 8bit',
     '',
     htmlBody,
     '',
-    `--${boundary}--`,
-  ].join('\r\n');
+    `--${altBoundary}--`,
+    '',
+    `--${mixedBoundary}`,
+    `Content-Type: application/pdf; name="${reportFilename}"`,
+    'Content-Transfer-Encoding: base64',
+    `Content-Disposition: attachment; filename="${reportFilename}"`,
+    '',
+    reportPdfBase64,
+  ];
 
+  if (sourceAttachment) {
+    mimeParts.push(
+      '',
+      `--${mixedBoundary}`,
+      `Content-Type: ${sourceAttachment.mimeType}; name="${sourceAttachment.filename}"`,
+      'Content-Transfer-Encoding: base64',
+      `Content-Disposition: attachment; filename="${sourceAttachment.filename}"`,
+      '',
+      sourceAttachment.base64Data
+    );
+  }
+
+  mimeParts.push('', `--${mixedBoundary}--`);
+
+  const rawMime = mimeParts.join('\r\n');
   const raw = toBase64UrlUtf8(rawMime);
 
   const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {

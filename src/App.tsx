@@ -1230,6 +1230,7 @@ export default function App() {
         reasonOverride: existingSheet?.reasonOverride || '',
         divisionAction: existingSheet?.divisionAction || 'n/a',
         sourceFileName: item.fileName,
+        sourceFileDataUrl: item.record.sourceFileDataUrl || existingSheet?.sourceFileDataUrl,
         importedAt,
       };
       mergedSheets[key] = existingMonth;

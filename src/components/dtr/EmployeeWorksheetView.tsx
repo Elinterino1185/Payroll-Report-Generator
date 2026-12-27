@@ -629,9 +629,20 @@ export function EmployeeWorksheetView({
                   Showing schedule-filled placeholder times — click Import DTR to upload actual PDF timestamps.
                 </span>
               ) : active.sourceFileName ? (
-                <span className="font-medium text-teal-800 dark:text-teal-300">
-                  Actual DTR loaded: {active.sourceFileName}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-teal-800 dark:text-teal-300">
+                    Actual DTR loaded: {active.sourceFileName}
+                  </span>
+                  {active.sourceFileDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => window.open(active.sourceFileDataUrl, '_blank')}
+                      className="inline-flex items-center gap-1 rounded border border-teal-700/40 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-100 dark:bg-[#193028] dark:text-[#7fd4b8] dark:border-teal-700 whitespace-nowrap"
+                    >
+                      Open Actual DTR
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[var(--app-ink-muted)]">

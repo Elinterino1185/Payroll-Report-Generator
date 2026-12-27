@@ -1549,6 +1549,7 @@ export function computeEmployeeAttendance(
     ...(schoolAssignment ? { schoolAssignment } : {}),
     ...(activeStatusNote ? { statusNote: activeStatusNote } : {}),
     sourceFileName: sheet?.sourceFileName,
+    sourceFileDataUrl: sheet?.sourceFileDataUrl,
     importedAt: sheet?.importedAt,
   };
 }

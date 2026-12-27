@@ -103,6 +103,7 @@ export interface EmployeeMonthlySheet {
   schoolAssignment?: string;
   statusNote?: PersonnelStatusNote;
   sourceFileName?: string;
+  sourceFileDataUrl?: string;
   importedAt?: string;
 }
 
@@ -201,6 +202,7 @@ export interface ComputedEmployeeSummary {
   schoolAssignment?: string; // Transmittal School/Assignment column
   statusNote?: PersonnelStatusNote; // Optional merged movement/separation note for MPWRS & Form 7
   sourceFileName?: string;
+  sourceFileDataUrl?: string;
   importedAt?: string;
 }
 
@@ -210,6 +212,7 @@ export interface ParsedDtrRecordFromApi {
   month: number;
   year: number;
   note: string;
+  sourceFileDataUrl?: string;
   entries: {
     day: number;
     amIn: string;
