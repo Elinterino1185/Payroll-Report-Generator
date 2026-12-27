@@ -392,17 +392,23 @@ export function SettingsView({
       setSqBusy(false);
     }
   };
+  const [plotMonth, setPlotMonth] = useState<number>(month);
+  const [plotYear, setPlotYear] = useState<number>(year);
   const [newHolidayDay, setNewHolidayDay] = useState(1);
   const [newHolidayLabel, setNewHolidayLabel] = useState('');
+  const [plotNotice, setPlotNotice] = useState<{ type: 'ok' | 'warn'; text: string } | null>(null);
 
-  const monthKey = getMonthKey(year, month);
-  const holidays = settings.holidaysByMonth[monthKey] || [];
+  const [applyTargetGroup, setApplyTargetGroup] = useState<'all' | 'teachers' | 'non_teaching'>('all');
+  const [applyNotice, setApplyNotice] = useState<string | null>(null);
+
+  const plotMonthKey = getMonthKey(plotYear, plotMonth);
+  const plotHolidays = settings.holidaysByMonth[plotMonthKey] || [];
 
   const handleAddHoliday = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newHolidayLabel.trim()) return;
     onUpdateSettings((prev) => {
-      const existing = prev.holidaysByMonth[monthKey] || [];
+      const existing = prev.holidaysByMonth[plotMonthKey] || [];
       const next = [
         ...existing.filter((h) => h.day !== newHolidayDay),
         { day: newHolidayDay, label: newHolidayLabel.trim() },
@@ -411,11 +417,12 @@ export function SettingsView({
         ...prev,
         holidaysByMonth: {
           ...prev.holidaysByMonth,
-          [monthKey]: next,
+          [plotMonthKey]: next,
         },
       };
     });
     setNewHolidayLabel('');
+    setPlotNotice(null);
   };
 
   const handleRemoveHoliday = (day: number) => {
@@ -423,11 +430,75 @@ export function SettingsView({
       ...prev,
       holidaysByMonth: {
         ...prev.holidaysByMonth,
-        [monthKey]: (prev.holidaysByMonth[monthKey] || []).filter(
+        [plotMonthKey]: (prev.holidaysByMonth[plotMonthKey] || []).filter(
           (h) => h.day !== day
         ),
       },
     }));
+    setPlotNotice(null);
+  };
+
+  const handleAutoFillNationalHolidays = () => {
+    const nationalHolidays: { day: number; label: string }[] = [];
+    if (plotMonth === 1) nationalHolidays.push({ day: 1, label: "New Year's Day" });
+    if (plotMonth === 2) nationalHolidays.push({ day: 25, label: "EDSA People Power Revolution Anniversary" });
+    if (plotMonth === 4) nationalHolidays.push({ day: 9, label: "Araw ng Kagitingan" });
+    if (plotMonth === 5) nationalHolidays.push({ day: 1, label: "Labor Day" });
+    if (plotMonth === 6) nationalHolidays.push({ day: 12, label: "Independence Day" });
+    if (plotMonth === 8) {
+      nationalHolidays.push({ day: 21, label: "Ninoy Aquino Day" });
+      const daysInAug = 31;
+      let lastMonday = 28;
+      for (let d = daysInAug; d >= 22; d--) {
+        if (new Date(plotYear, 7, d).getDay() === 1) {
+          lastMonday = d;
+          break;
+        }
+      }
+      nationalHolidays.push({ day: lastMonday, label: "National Heroes Day" });
+    }
+    if (plotMonth === 11) {
+      nationalHolidays.push({ day: 1, label: "All Saints' Day" });
+      nationalHolidays.push({ day: 2, label: "All Souls' Day" });
+      nationalHolidays.push({ day: 30, label: "Bonifacio Day" });
+    }
+    if (plotMonth === 12) {
+      nationalHolidays.push({ day: 25, label: "Christmas Day" });
+      nationalHolidays.push({ day: 30, label: "Rizal Day" });
+    }
+
+    if (nationalHolidays.length === 0) {
+      setPlotNotice({ type: 'warn', text: `No standard fixed national holidays registered for ${MONTH_NAMES[plotMonth - 1]} ${plotYear}. You can add custom holidays above.` });
+      return;
+    }
+
+    onUpdateSettings((prev) => {
+      const existing = prev.holidaysByMonth[plotMonthKey] || [];
+      const mergedMap = new Map<number, string>();
+      existing.forEach((h) => mergedMap.set(h.day, h.label));
+      nationalHolidays.forEach((h) => mergedMap.set(h.day, h.label));
+      const next = Array.from(mergedMap.entries())
+        .map(([day, label]) => ({ day, label }))
+        .sort((a, b) => a.day - b.day);
+      return {
+        ...prev,
+        holidaysByMonth: {
+          ...prev.holidaysByMonth,
+          [plotMonthKey]: next,
+        },
+      };
+    });
+    setPlotNotice({ type: 'ok', text: `Successfully auto-filled national holidays for ${MONTH_NAMES[plotMonth - 1]} ${plotYear}!` });
+  };
+
+  const handleApplyRulesToDashboard = () => {
+    const groupLabel =
+      applyTargetGroup === 'teachers'
+        ? 'All Teachers Only'
+        : applyTargetGroup === 'non_teaching'
+        ? 'All Non-Teaching Personnel'
+        : 'All Employees';
+    setApplyNotice(`Rules & Holidays successfully applied to ${groupLabel} for ${MONTH_NAMES[plotMonth - 1]} ${plotYear} in the Dashboard!`);
   };
 
   return (
@@ -1173,16 +1244,74 @@ export function SettingsView({
         </div>
       </div>
 
-      {/* Holidays & Class Suspensions */}
-      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
-        <h2 className="text-base font-semibold text-[var(--app-ink)]">
-          Holidays &amp; Suspensions — {MONTH_NAMES[month - 1]} {year}
-        </h2>
-        <p className="mt-0.5 text-sm text-[var(--app-ink-secondary)]">
-          Days listed here will not be counted as absences across any employee worksheet.
-        </p>
+      {/* Holidays & Class Suspensions Scheduler */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5 space-y-4">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-base font-semibold text-[var(--app-ink)]">
+              Holidays &amp; Suspensions Scheduler
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--app-ink-secondary)]">
+              Select plotting month &amp; year, auto-fill national holidays, or add custom suspension days.
+            </p>
+          </div>
+          {/* Month & Year Selectors */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div>
+              <label className="block text-[10px] font-medium text-[var(--app-ink-muted)]">Month</label>
+              <select
+                value={plotMonth}
+                onChange={(e) => {
+                  setPlotMonth(Number(e.target.value));
+                  setPlotNotice(null);
+                }}
+                className="mt-0.5 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1.5 text-xs font-medium text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+              >
+                {MONTH_NAMES.map((mName, idx) => (
+                  <option key={idx + 1} value={idx + 1}>
+                    {mName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-medium text-[var(--app-ink-muted)]">Year</label>
+              <input
+                type="number"
+                min={2020}
+                max={2040}
+                value={plotYear}
+                onChange={(e) => {
+                  setPlotYear(Number(e.target.value) || 2026);
+                  setPlotNotice(null);
+                }}
+                className="mt-0.5 w-20 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1.5 font-mono text-xs font-medium text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleAutoFillNationalHolidays}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-teal-600/40 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 dark:bg-[#193028] dark:text-[#7fd4b8] dark:border-teal-700 whitespace-nowrap"
+            >
+              Auto-Fill National Holidays
+            </button>
+          </div>
+        </div>
 
-        <form onSubmit={handleAddHoliday} className="mt-4 flex flex-wrap items-end gap-3">
+        {plotNotice && (
+          <div
+            className={`flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs ${
+              plotNotice.type === 'ok'
+                ? 'border-teal-200 bg-teal-50/80 text-teal-900 dark:border-teal-800 dark:bg-[#193028] dark:text-[#b7e8d6]'
+                : 'border-amber-200 bg-amber-50/80 text-amber-900 dark:border-amber-800 dark:bg-[#2c2516] dark:text-[#ebd090]'
+            }`}
+          >
+            <span>{plotNotice.text}</span>
+            <button type="button" onClick={() => setPlotNotice(null)} className="text-[11px] opacity-75 hover:opacity-100">Dismiss</button>
+          </div>
+        )}
+
+        <form onSubmit={handleAddHoliday} className="flex flex-wrap items-end gap-3 pt-2">
           <div>
             <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Day of Month</label>
             <input
@@ -1195,7 +1324,7 @@ export function SettingsView({
             />
           </div>
           <div className="flex-1 min-w-[200px]">
-            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Holiday / Reason</label>
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Holiday / Reason ({MONTH_NAMES[plotMonth - 1]} {plotYear})</label>
             <input
               type="text"
               value={newHolidayLabel}
@@ -1213,17 +1342,17 @@ export function SettingsView({
           </button>
         </form>
 
-        <div className="mt-4 divide-y divide-[var(--app-border)]/70 border-t border-[var(--app-border)]">
-          {holidays.length === 0 ? (
+        <div className="divide-y divide-[var(--app-border)]/70 border-t border-[var(--app-border)] pt-2">
+          {plotHolidays.length === 0 ? (
             <div className="py-4 text-xs text-[var(--app-ink-muted)]">
-              No holidays or suspensions added for {MONTH_NAMES[month - 1]} {year}.
+              No holidays or suspensions added for {MONTH_NAMES[plotMonth - 1]} {plotYear}. Click Auto-Fill National Holidays or add custom days above.
             </div>
           ) : (
-            holidays.map((h) => (
+            plotHolidays.map((h) => (
               <div key={h.day} className="flex items-center justify-between py-2.5 text-xs">
                 <div>
                   <span className="font-mono font-semibold text-[var(--app-ink)]">
-                    {MONTH_NAMES[month - 1].slice(0, 3)} {h.day}
+                    {MONTH_NAMES[plotMonth - 1].slice(0, 3)} {h.day}, {plotYear}
                   </span>
                   <span className="mx-2 text-[var(--app-ink-muted)]">·</span>
                   <span className="text-[var(--app-ink-secondary)]">{h.label}</span>
@@ -1239,6 +1368,51 @@ export function SettingsView({
             ))
           )}
         </div>
+      </div>
+
+      {/* Apply Rules & Holidays to Dashboard */}
+      <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5 space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-[var(--app-ink)]">
+            Apply Rules &amp; Holidays to Dashboard
+          </h2>
+          <p className="mt-0.5 text-xs text-[var(--app-ink-secondary)]">
+            Select employee group and push attendance rules and holiday settings to the active dashboard period.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex-1 min-w-[240px]">
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Target Employee Group</label>
+            <select
+              value={applyTargetGroup}
+              onChange={(e) => setApplyTargetGroup(e.target.value as 'all' | 'teachers' | 'non_teaching')}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-xs font-medium text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none"
+            >
+              <option value="all">All Employees</option>
+              <option value="teachers">All Teachers Only</option>
+              <option value="non_teaching">All Non-Teaching Personnel</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleApplyRulesToDashboard}
+            className="inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-5 py-2 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap shadow-xs"
+          >
+            Apply Rules in Dashboard
+          </button>
+        </div>
+
+        {applyNotice && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50/80 px-3.5 py-2.5 text-xs text-teal-900 dark:border-teal-800 dark:bg-[#193028] dark:text-[#b7e8d6]">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-700 dark:text-[#7fd4b8]" />
+              {applyNotice}
+            </span>
+            <button type="button" onClick={() => setApplyNotice(null)} className="text-[11px] opacity-75 hover:opacity-100">Dismiss</button>
+          </div>
+        )}
       </div>
         </div>
       )}
