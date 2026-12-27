@@ -58,7 +58,7 @@ function getGeminiClient(forceRecreate = false): GoogleGenAI | null {
 }
 
 const app = express();
-app.use(express.json({ limit: '30mb' }));
+app.use(express.json({ limit: '150mb' }));
 
 // Track DAILY quota exhaustion per model so we never stampede a 20/day fallback model
 const modelCooldownUntil = new Map<string, number>();

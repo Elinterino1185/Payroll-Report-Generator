@@ -45,6 +45,10 @@ import {
   SAMPLE_EMPLOYEES,
 } from './data/schoolData';
 import {
+  loadAllDtrSourceFiles,
+  saveDtrSourceFile,
+} from './utils/dtrFileStore';
+import {
   computeEmployeeAttendance,
   doesHolidayApplyToEmployee,
   getDaysInMonth,
@@ -594,11 +598,60 @@ export default function App() {
   useEffect(() => {
     sheetsByMonthRef.current = sheetsByMonth;
     try {
-      localStorage.setItem(STORAGE_SHEETS, JSON.stringify(sheetsByMonth));
+      // Strip heavy base64 source PDFs from localStorage so 5 MB quota is never exceeded;
+      // actual PDFs are persisted cleanly in IndexedDB and SQLite.
+      const lightweight: Record<string, Record<string, EmployeeMonthlySheet>> = {};
+      for (const [mKey, mSheets] of Object.entries(sheetsByMonth)) {
+        const lightMonth: Record<string, EmployeeMonthlySheet> = {};
+        for (const [empId, sheet] of Object.entries(mSheets)) {
+          if (sheet.sourceFileDataUrl) {
+            const { sourceFileDataUrl: _drop, ...rest } = sheet;
+            lightMonth[empId] = rest;
+          } else {
+            lightMonth[empId] = sheet;
+          }
+        }
+        lightweight[mKey] = lightMonth;
+      }
+      localStorage.setItem(STORAGE_SHEETS, JSON.stringify(lightweight));
     } catch {
       // Ignore
     }
   }, [sheetsByMonth]);
+
+  // Hydrate any missing actual uploaded DTR PDFs from IndexedDB on load / after SQLite hydration
+  useEffect(() => {
+    let cancelled = false;
+    void loadAllDtrSourceFiles().then((files) => {
+      if (cancelled || files.length === 0) return;
+      setSheetsByMonth((prev) => {
+        let changed = false;
+        const next: Record<string, Record<string, EmployeeMonthlySheet>> = { ...prev };
+        for (const f of files) {
+          const monthMap = next[f.monthKey];
+          const existing = monthMap?.[f.employeeId];
+          if (!existing || existing.sourceFileDataUrl) continue;
+          next[f.monthKey] = {
+            ...monthMap,
+            [f.employeeId]: {
+              ...existing,
+              sourceFileName: existing.sourceFileName || f.fileName,
+              sourceFileDataUrl: f.dataUrl,
+            },
+          };
+          changed = true;
+        }
+        if (changed) {
+          sheetsByMonthRef.current = next;
+          return next;
+        }
+        return prev;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authAuthenticated]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -650,8 +703,52 @@ export default function App() {
       setDataSetEndRow(state.dataSetEndRow);
     }
     if (state.sheetsByMonth && typeof state.sheetsByMonth === 'object') {
-      sheetsByMonthRef.current = state.sheetsByMonth;
-      setSheetsByMonth(state.sheetsByMonth);
+      const incoming = { ...state.sheetsByMonth };
+      const existingAll = sheetsByMonthRef.current || {};
+      for (const [mKey, mSheets] of Object.entries(incoming)) {
+        const existingMonth = existingAll[mKey];
+        if (!existingMonth) continue;
+        const mergedMonth = { ...mSheets };
+        for (const [empId, sheet] of Object.entries(mergedMonth)) {
+          const prevSheet = existingMonth[empId];
+          if (!sheet.sourceFileDataUrl && prevSheet?.sourceFileDataUrl) {
+            mergedMonth[empId] = {
+              ...sheet,
+              sourceFileName: sheet.sourceFileName || prevSheet.sourceFileName,
+              sourceFileDataUrl: prevSheet.sourceFileDataUrl,
+            };
+          }
+        }
+        incoming[mKey] = mergedMonth;
+      }
+      sheetsByMonthRef.current = incoming;
+      setSheetsByMonth(incoming);
+      void loadAllDtrSourceFiles().then((files) => {
+        if (files.length === 0) return;
+        setSheetsByMonth((prev) => {
+          let changed = false;
+          const next: Record<string, Record<string, EmployeeMonthlySheet>> = { ...prev };
+          for (const f of files) {
+            const monthMap = next[f.monthKey];
+            const existing = monthMap?.[f.employeeId];
+            if (!existing || existing.sourceFileDataUrl) continue;
+            next[f.monthKey] = {
+              ...monthMap,
+              [f.employeeId]: {
+                ...existing,
+                sourceFileName: existing.sourceFileName || f.fileName,
+                sourceFileDataUrl: f.dataUrl,
+              },
+            };
+            changed = true;
+          }
+          if (changed) {
+            sheetsByMonthRef.current = next;
+            return next;
+          }
+          return prev;
+        });
+      });
     }
     if (Array.isArray(state.history)) {
       setHistoryItems(state.history);
@@ -1237,6 +1334,11 @@ export default function App() {
         };
       }
 
+      const savedDataUrl = item.record.sourceFileDataUrl || existingSheet?.sourceFileDataUrl;
+      if (item.record.sourceFileDataUrl) {
+        void saveDtrSourceFile(key, item.employeeId, item.fileName, item.record.sourceFileDataUrl);
+      }
+
       existingMonth[item.employeeId] = {
         employeeId: item.employeeId,
         month: targetMonth,
@@ -1245,7 +1347,7 @@ export default function App() {
         reasonOverride: existingSheet?.reasonOverride || '',
         divisionAction: existingSheet?.divisionAction || 'n/a',
         sourceFileName: item.fileName,
-        sourceFileDataUrl: item.record.sourceFileDataUrl || existingSheet?.sourceFileDataUrl,
+        sourceFileDataUrl: savedDataUrl,
         importedAt,
       };
       mergedSheets[key] = existingMonth;
@@ -1472,6 +1574,34 @@ export default function App() {
       mSheets[employeeId] = { ...existingSheet, schoolAssignment };
       return { ...prev, [monthKey]: mSheets };
     });
+  };
+
+  const handleAttachDtrFile = (
+    employeeId: string,
+    fileName: string,
+    dataUrl: string
+  ) => {
+    void saveDtrSourceFile(monthKey, employeeId, fileName, dataUrl);
+    setSheetsByMonth((prev) => {
+      const mSheets = { ...(prev[monthKey] || {}) };
+      const existingSheet = mSheets[employeeId] || {
+        employeeId,
+        month,
+        year,
+        entries: {},
+        reasonOverride: '',
+        divisionAction: 'NONE',
+      };
+      mSheets[employeeId] = {
+        ...existingSheet,
+        sourceFileName: fileName,
+        sourceFileDataUrl: dataUrl,
+      };
+      const next = { ...prev, [monthKey]: mSheets };
+      sheetsByMonthRef.current = next;
+      return next;
+    });
+    showToast(`Attached actual DTR PDF: ${fileName}`);
   };
 
   const handleFillFromSchedule = (employeeId: string) => {
@@ -2527,6 +2657,7 @@ export default function App() {
                 onOpenRulesAndHolidays={handleOpenRulesAndHolidays}
                 onOpenEventHistory={() => setEventHistoryModalOpen(true)}
                 eventHistoryCount={settings.eventHistoryLog?.length || 0}
+                onAttachDtrFile={handleAttachDtrFile}
                 onToast={showToast}
               />
             )}
@@ -2773,6 +2904,7 @@ export default function App() {
         effectiveOnline={effectiveOnline}
         defaultSenderEmail={adminEmail}
         onSwitchOnline={() => setConnectionMode('online')}
+        onAttachDtrFile={handleAttachDtrFile}
         onClose={() => setWorksheetEmailEmployeeId(null)}
         onSentSummary={(sentCount, failedCount) => {
           if (failedCount === 0 && sentCount > 0) {

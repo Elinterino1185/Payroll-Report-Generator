@@ -754,12 +754,60 @@ export function buildCivilServiceForm48Pdf(
   return doc;
 }
 
+function wrapBase6476(b64: string): string {
+  const clean = b64.replace(/\s+/g, '');
+  if (clean.length <= 76) return clean;
+  const lines: string[] = [];
+  for (let i = 0; i < clean.length; i += 76) {
+    lines.push(clean.slice(i, i + 76));
+  }
+  return lines.join('\r\n');
+}
+
+function sanitizeAttachmentFilename(rawName: string, fallback: string): string {
+  const clean = sanitizeHeaderValue(rawName || fallback).replace(/["\\]/g, '_');
+  return clean || fallback;
+}
+
+function parseDataUrlAttachment(
+  dataUrl: string,
+  preferredFileName: string | undefined,
+  safeEmpName: string
+): { filename: string; mimeType: string; base64Data: string } | null {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx <= 0) return null;
+  const header = dataUrl.slice(0, commaIdx);
+  const rawBase64 = dataUrl.slice(commaIdx + 1).replace(/\s+/g, '');
+  if (!rawBase64) return null;
+
+  const mimeMatch = header.match(/^data:([^;,]+)/i);
+  let mimeType = (mimeMatch ? mimeMatch[1] : '').trim().toLowerCase();
+  if (!mimeType || mimeType === 'application/octet-stream') {
+    const lowerName = (preferredFileName || '').toLowerCase();
+    if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) mimeType = 'image/jpeg';
+    else if (lowerName.endsWith('.png')) mimeType = 'image/png';
+    else if (lowerName.endsWith('.webp')) mimeType = 'image/webp';
+    else mimeType = 'application/pdf';
+  }
+  const ext = mimeType.includes('jpeg')
+    ? 'jpg'
+    : mimeType.includes('png')
+    ? 'png'
+    : mimeType.includes('webp')
+    ? 'webp'
+    : 'pdf';
+  const fallback = `DTR_${safeEmpName}.${ext}`;
+  const filename = sanitizeAttachmentFilename(preferredFileName || fallback, fallback);
+  return { filename, mimeType, base64Data: rawBase64 };
+}
+
 export async function sendEmployeeDtrEmail(
   summary: ComputedEmployeeSummary,
   settings: SchoolSettings,
   month: number,
   year: number,
-  template?: DtrEmailTemplate
+  template?: DtrEmailTemplate,
+  overrideAttachment?: { fileName: string; dataUrl: string }
 ): Promise<{ id: string }> {
   const token = cachedAccessToken;
   if (!token) {
@@ -783,16 +831,11 @@ export async function sendEmployeeDtrEmail(
   let dtrAttachment: { filename: string; mimeType: string; base64Data: string } | null = null;
   const safeName = (summary.employee.name || 'Employee').replace(/[^a-zA-Z0-9]/g, '_');
 
-  if (summary.sourceFileDataUrl) {
-    const parts = summary.sourceFileDataUrl.split(',');
-    if (parts.length === 2) {
-      const mimeMatch = parts[0].match(/:(.*?);/);
-      const mimeType = mimeMatch ? mimeMatch[1] : 'application/pdf';
-      const base64Data = parts[1];
-      const ext = mimeType.includes('image') ? 'jpg' : 'pdf';
-      const filename = summary.sourceFileName || `DTR_${safeName}.${ext}`;
-      dtrAttachment = { filename, mimeType, base64Data };
-    }
+  const sourceDataUrl = overrideAttachment?.dataUrl || summary.sourceFileDataUrl;
+  const sourceFileName = overrideAttachment?.fileName || summary.sourceFileName;
+
+  if (sourceDataUrl) {
+    dtrAttachment = parseDataUrlAttachment(sourceDataUrl, sourceFileName, safeName);
   }
 
   // Fallback: If no uploaded source DTR file is saved, generate the official Civil Service Form 48 DTR
@@ -836,14 +879,15 @@ export async function sendEmployeeDtrEmail(
   ];
 
   if (dtrAttachment) {
+    const encodedName = encodeMimeHeaderUtf8(dtrAttachment.filename);
     mimeParts.push(
       '',
       `--${mixedBoundary}`,
-      `Content-Type: ${dtrAttachment.mimeType}; name="${dtrAttachment.filename}"`,
+      `Content-Type: ${dtrAttachment.mimeType}; name="${encodedName}"`,
       'Content-Transfer-Encoding: base64',
-      `Content-Disposition: attachment; filename="${dtrAttachment.filename}"`,
+      `Content-Disposition: attachment; filename="${encodedName}"`,
       '',
-      dtrAttachment.base64Data
+      wrapBase6476(dtrAttachment.base64Data)
     );
   }
 

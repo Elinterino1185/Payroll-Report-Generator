@@ -96,6 +96,7 @@ interface DashboardViewProps {
   onOpenRulesAndHolidays?: () => void;
   onOpenEventHistory?: () => void;
   eventHistoryCount?: number;
+  onAttachDtrFile?: (employeeId: string, fileName: string, dataUrl: string) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -128,6 +129,7 @@ export function DashboardView({
   onOpenRulesAndHolidays,
   onOpenEventHistory,
   eventHistoryCount = 0,
+  onAttachDtrFile,
   onToast,
 }: DashboardViewProps) {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(
@@ -1529,6 +1531,7 @@ export function DashboardView({
         effectiveOnline={effectiveOnline}
         defaultSenderEmail={defaultSenderEmail}
         onSwitchOnline={onSwitchOnline}
+        onAttachDtrFile={onAttachDtrFile}
         onClose={() => setEmailTargets(null)}
         onSentSummary={(sentCount, failedCount) => {
           if (failedCount === 0 && sentCount > 0) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -6,6 +6,7 @@ import {
   Loader2,
   LogOut,
   Mail,
+  Paperclip,
   RotateCcw,
   Send,
   Wifi,
@@ -39,6 +40,7 @@ interface EmailDtrModalProps {
   effectiveOnline?: boolean;
   defaultSenderEmail?: string;
   onSwitchOnline?: () => void;
+  onAttachDtrFile?: (employeeId: string, fileName: string, dataUrl: string) => void;
   onClose: () => void;
   onSentSummary?: (sentCount: number, failedCount: number) => void;
 }
@@ -62,6 +64,7 @@ export function EmailDtrModal({
   effectiveOnline = true,
   defaultSenderEmail = '',
   onSwitchOnline,
+  onAttachDtrFile,
   onClose,
   onSentSummary,
 }: EmailDtrModalProps) {
@@ -84,6 +87,11 @@ export function EmailDtrModal({
   const [preferredSenderEmail, setPreferredSenderEmail] = useState<string>(
     () => loadPreferredSenderEmail() || defaultSenderEmail || ''
   );
+  const [overrideAttachments, setOverrideAttachments] = useState<
+    Record<string, { fileName: string; dataUrl: string }>
+  >({});
+  const attachInputRef = useRef<HTMLInputElement>(null);
+  const attachTargetIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -98,7 +106,32 @@ export function EmailDtrModal({
     setShowDraftEditor(false);
     setEmailTemplate(loadSavedEmailTemplate());
     setPreferredSenderEmail(loadPreferredSenderEmail() || defaultSenderEmail || '');
+    setOverrideAttachments({});
   }, [open, targets, defaultSenderEmail]);
+
+  const handlePickActualDtr = (employeeId: string) => {
+    attachTargetIdRef.current = employeeId;
+    attachInputRef.current?.click();
+  };
+
+  const handleAttachFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const empId = attachTargetIdRef.current;
+    attachTargetIdRef.current = null;
+    if (!file || !empId) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      if (!dataUrl) return;
+      setOverrideAttachments((prev) => ({
+        ...prev,
+        [empId]: { fileName: file.name, dataUrl },
+      }));
+      onAttachDtrFile?.(empId, file.name, dataUrl);
+    };
+    reader.readAsDataURL(file);
+  };
 
   const updateTemplate = (patch: Partial<DtrEmailTemplate>) => {
     setEmailTemplate((prev) => {
@@ -180,7 +213,14 @@ export function EmailDtrModal({
       const summary = sendable[i];
       setCurrentIdx(i + 1);
       try {
-        await sendEmployeeDtrEmail(summary, settings, month, year, emailTemplate);
+        await sendEmployeeDtrEmail(
+          summary,
+          settings,
+          month,
+          year,
+          emailTemplate,
+          overrideAttachments[summary.employee.id]
+        );
         okTotal += 1;
         nextResults.push({
           employeeId: summary.employee.id,
@@ -492,26 +532,61 @@ export function EmailDtrModal({
                   </div>
                 </div>
 
+                <input
+                  ref={attachInputRef}
+                  type="file"
+                  accept="application/pdf,image/png,image/jpeg,image/webp"
+                  onChange={handleAttachFileChange}
+                  className="hidden"
+                />
+
                 <div className="overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)]">
-                  <ul className="max-h-40 divide-y divide-[var(--app-border)]/70 overflow-y-auto">
-                    {sendable.map((s) => (
-                      <li
-                        key={s.employee.id}
-                        className="flex items-center justify-between gap-3 px-3.5 py-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate font-semibold text-[var(--app-ink)]">
-                            {s.employee.name}
+                  <ul className="max-h-48 divide-y divide-[var(--app-border)]/70 overflow-y-auto">
+                    {sendable.map((s) => {
+                      const override = overrideAttachments[s.employee.id];
+                      const hasActualFile = Boolean(override?.dataUrl || s.sourceFileDataUrl);
+                      const fileLabel = override?.fileName || s.sourceFileName || 'Actual DTR.pdf';
+                      return (
+                        <li
+                          key={s.employee.id}
+                          className="flex items-center justify-between gap-3 px-3.5 py-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-semibold text-[var(--app-ink)]">
+                              {s.employee.name}
+                            </div>
+                            <div className="truncate text-[11px] text-[var(--app-ink-muted)]">
+                              {s.employee.email}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                              {hasActualFile ? (
+                                <span className="inline-flex max-w-[260px] items-center gap-1 truncate font-medium text-teal-700 dark:text-[#7fd4b8]">
+                                  <Paperclip className="h-3 w-3 shrink-0" />
+                                  <span className="truncate" title={fileLabel}>
+                                    Actual DTR: {fileLabel}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-[#e2b45d]">
+                                  <Paperclip className="h-3 w-3 shrink-0" />
+                                  Fallback Form 48 (actual PDF not saved)
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handlePickActualDtr(s.employee.id)}
+                                className="rounded border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--app-ink-secondary)] hover:border-teal-600/50 hover:text-[var(--app-ink)] whitespace-nowrap"
+                              >
+                                {hasActualFile ? 'Replace PDF' : 'Attach PDF'}
+                              </button>
+                            </div>
                           </div>
-                          <div className="truncate text-[11px] text-[var(--app-ink-muted)]">
-                            {s.employee.email}
-                          </div>
-                        </div>
-                        <span className="shrink-0 font-mono text-[11px] text-[var(--app-ink-secondary)] tabular-nums">
-                          {s.totalDedFormatted}
-                        </span>
-                      </li>
-                    ))}
+                          <span className="shrink-0 font-mono text-[11px] text-[var(--app-ink-secondary)] tabular-nums">
+                            {s.totalDedFormatted}
+                          </span>
+                        </li>
+                      );
+                    })}
                     {missingEmail.map((s) => (
                       <li
                         key={s.employee.id}
