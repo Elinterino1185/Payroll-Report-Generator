@@ -71,7 +71,8 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 
 - **What `D/HH/MM` means**: DepEd Form 7 counts total lates, undertime, and absences as **Days / Hours / Minutes**. Every 8 hours (`480 minutes`) equals 1 full day (`1/00/00`).
 - **Estimated Salary Deduction**: The app divides Basic Monthly Salary by 22 working days to get the daily rate, then multiplies by the deductible days/hours/minutes.
-- **Holidays & School Rules (`School Settings → Rules & Holidays`)**: Add holidays or typhoon/class suspensions for the month so blank lines on those dates are never marked absent, and customize your late grace period or half-day rule anytime.
+- **Holidays & School Rules (`School Settings → Rules & Holidays`)**: Select any plotting month and year, click **Auto-Fill National Holidays** to automatically load standard Philippine national holidays, add custom suspension days, and apply attendance rules to specific employee groups (**All Employees**, **All Teachers Only**, or **All Non-Teaching Personnel**) in the dashboard.
+- **Opening Actual Uploaded DTRs**: Uploaded DTR files are saved automatically. Click the **"Open Actual DTR"** button in any employee worksheet to view the original uploaded DTR document anytime.
 
 ---
 
@@ -93,7 +94,7 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 1. Make sure each employee’s email address is filled in under **DataSet** (read automatically from your DataSet Excel file).
 2. Switch the bottom-left toggle to **Online Mode**.
 3. Click **Email DTRs** on the **Dashboard** to send to multiple staff, or click **Email Employee** inside a specific **Employee Worksheet** to email just that employee.
-4. Sign in with any school, DepEd, or personal Google account (defaults to the email entered during first-time setup and can be changed anytime), review the list, and click **Send**.
+4. Sign in with any school, DepEd, or personal Google account, review the list, and click **Send**. The email automatically attaches **both** the generated DTR summary report PDF and the original uploaded source DTR document for easy downloading by the employee.
 
 ---
 
@@ -117,7 +118,7 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 
 ---
 
-## Chapter 10 — Contact Developer & Mother Software Owner Console
+## Chapter 10 — Contact Developer & Secret Owner Console
 
 ### Contact Developer (All Installations)
 - Click **Contact Developer** at the bottom-left to open the floating support box.
@@ -125,15 +126,16 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 - Open the **My Inquiries** tab to read direct replies from the developer. A number badge appears on the **Contact Developer** button whenever a new reply arrives.
 - You can also send via your email app, Gmail, or copy your formatted message if you are offline.
 
-### Mother Software vs. Secondary Installations (Owner Only)
-- Click **Owner Console** at the bottom-left (or press **`Ctrl+Shift+K`**).
-- On first open, the software owner sets up a **separate Mother Administrator username, password, and a custom nominated security question** for password recovery (distinct from school administrator accounts).
-- After unlocking the Mother Account, the owner verifies their authorized Google account to access:
-  - **Developer Inbox** — Read and reply directly to inquiries sent from secondary installations.
-  - **Release Notes & Updates** — Publish or edit update announcements that pop up for online users after sign-in.
-  - **Serial Keys & Licensing** — Generate, track, reactivate, or revoke school installation serial keys.
-  - **Mother Account** — Change the Mother password or update the nominated security question.
-- Secondary school installations cannot access cloud owner controls, other schools’ inquiries, or serial key management.
+### Secret Mother Software Owner Console (Developer Access Only)
+- The **Owner Console** is a confidential, secret master console built exclusively for the software creator/owner.
+- It is completely removed and hidden from the sidebar and user interface so standard users are unaware of any master administrator layer.
+- It can be summoned and accessed **only by the author** using the secret keyboard shortcut (**`Ctrl+Shift+K`**).
+- Protected by secret master administrator credentials and authorized Google verification, the owner has exclusive control over:
+  - **Developer Inbox** — Reading and replying directly to inquiries submitted by client installations.
+  - **Release Notes & Updates** — Publishing global update announcements and version pushes.
+  - **Serial Keys & Licensing** — Issuing, tracking, reactivating, or revoking school installation serial keys.
+  - **Master Account Security** — Managing master administrator credentials and recovery questions.
+- Standard school installations run in secure client mode with zero visibility into owner controls, other schools’ inquiries, or licensing management.
 
 ---
 

@@ -714,27 +714,27 @@ const MANUAL_SECTIONS: ManualSection[] = [
         ],
       },
       {
-        heading: 'Mother Software vs. Secondary Installations (Owner Only)',
+        heading: 'Secret Mother Software Owner Console (Developer Access Only)',
         points: [
           {
-            lead: 'Separate Mother Administrator account',
+            lead: 'Confidential secret master console',
             detail:
-              'Open Owner Console from the sidebar footer (or press Ctrl+Shift+K). On first open, the software owner creates a separate Mother Administrator username, password, and a custom nominated security question for password recovery—completely separate from school logins.',
+              'The Owner Console is a confidential, secret master console built exclusively for the software creator/owner. It is completely removed and hidden from the sidebar and user interface, and can be accessed only by the author via the secret keyboard shortcut (Ctrl+Shift+K).',
           },
           {
-            lead: 'Cloud owner verification',
+            lead: 'Exclusive developer controls',
             detail:
-              'After unlocking the Mother Account, the owner verifies their authorized Google account to access the Developer Inbox (reply directly to schools), Release Notes & Updates publisher (push pop-ups to online users), Serial Keys & Licensing, and Mother Account security settings.',
+              'Protected by secret master administrator credentials and authorized Google verification, the owner has exclusive control over the Developer Inbox (replying to school inquiries), Release Notes & Updates publisher, and Serial Keys & Licensing.',
           },
           {
-            lead: 'Secondary school mode',
+            lead: 'Secure client mode isolation',
             detail:
-              'All other school installations run in Secondary mode and cannot view other schools’ inquiries, edit release notes, or generate serial keys.',
+              'Standard school installations run in secure client mode and cannot access owner controls, other schools’ inquiries, or licensing management.',
           },
         ],
       },
     ],
-    tip: 'If you ever forget your Mother Administrator password, click Forgot Password? on the Owner Console sign-in screen and answer your nominated security question.',
+    tip: 'If you ever forget your Master Administrator password, click Forgot Password? on the Owner Console sign-in screen and answer your nominated security question.',
   },
   {
     id: 'troubleshooting',

@@ -1956,18 +1956,6 @@ export default function App() {
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMotherConsoleOpen(true);
-                setMobileMenuOpen(false);
-              }}
-              title="Open Mother Software Owner Console (Ctrl+Shift+K)"
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[10.5px] font-medium text-[var(--app-sidebar-muted)] transition-colors hover:bg-white/5 hover:text-[#dceae3]"
-            >
-              <ShieldCheck className="h-3 w-3" />
-              Owner Console
-            </button>
           </div>
 
           <div className="border-t border-white/10 pt-1.5 text-center text-[10px] text-[var(--app-sidebar-muted)]">
