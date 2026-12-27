@@ -27,7 +27,8 @@ import {
 } from '../../types/dtr';
 import { parseDtrFilesBatch } from '../../utils/dtrUpload';
 import { isSafeRasterLogoDataUrl, processEmployeePhotoFile } from '../../utils/logoImage';
-import { isSafeDtrSourceDataUrl, openSafeDtrSourceFile } from '../../utils/dtrFileStore';
+import { isSafeDtrSourceDataUrl } from '../../utils/dtrFileStore';
+import { ActualDtrPreviewModal } from './ActualDtrPreviewModal';
 import {
   UploadModalSummary,
   UploadProgressModal,
@@ -174,6 +175,7 @@ export function EmployeeWorksheetView({
   onNavigate,
 }: EmployeeWorksheetViewProps) {
   const [editingRowDay, setEditingRowDay] = useState<number | null>(null);
+  const [showActualDtrPreview, setShowActualDtrPreview] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [importingFileName, setImportingFileName] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
@@ -682,14 +684,15 @@ export function EmployeeWorksheetView({
                   Showing schedule-filled placeholder times — click Import DTR to upload actual PDF timestamps.
                 </span>
               ) : active.sourceFileName ? (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 leading-snug">
                   <span className="font-medium text-teal-800 dark:text-teal-300">
                     Actual DTR loaded: {active.sourceFileName}
                   </span>
                   {isSafeDtrSourceDataUrl(active.sourceFileDataUrl) && (
                     <button
                       type="button"
-                      onClick={() => openSafeDtrSourceFile(active.sourceFileDataUrl)}
+                      onClick={() => setShowActualDtrPreview(true)}
+                      title="Open actual uploaded DTR in a floating preview window"
                       className="inline-flex items-center gap-1 rounded border border-teal-700/40 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-100 dark:bg-[#193028] dark:text-[#7fd4b8] dark:border-teal-700 whitespace-nowrap"
                     >
                       Open Actual DTR
@@ -1146,28 +1149,28 @@ export function EmployeeWorksheetView({
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)] text-center text-[11px] font-bold text-[var(--app-ink)]">
-                <th rowSpan={2} className="border-r border-[var(--app-border)] bg-sky-100/80 px-2 py-2 whitespace-nowrap dark:bg-sky-950/55 dark:text-sky-100">
+                <th rowSpan={2} className="border-r border-[var(--app-border)] bg-sky-100/80 px-1.5 py-2 whitespace-nowrap dark:bg-sky-950/55 dark:text-sky-100">
                   Day
                 </th>
                 <th rowSpan={2} className="border-r border-[var(--app-border)] bg-amber-100/85 px-1.5 py-2 whitespace-nowrap dark:bg-amber-950/50 dark:text-amber-100">
                   Date
                 </th>
-                <th colSpan={4} className="border-r border-b border-[var(--app-border)] bg-amber-100/85 px-2 py-1 whitespace-nowrap dark:bg-amber-950/50 dark:text-amber-100">
-                  Actual DTR <span className="font-normal text-[10px] text-[var(--app-ink-secondary)]">(click Edit on a row to modify)</span>
+                <th colSpan={4} className="border-r border-b border-[var(--app-border)] bg-amber-100/85 px-1.5 py-1 dark:bg-amber-950/50 dark:text-amber-100">
+                  Actual DTR <span className="font-normal text-[10px] text-[var(--app-ink-secondary)] whitespace-nowrap">(click Edit to modify)</span>
                 </th>
-                <th rowSpan={2} className="border-r border-[var(--app-border)] bg-amber-100/85 px-2 py-2 whitespace-nowrap dark:bg-amber-950/50 dark:text-amber-100">
+                <th rowSpan={2} className="border-r border-[var(--app-border)] bg-amber-100/85 px-1.5 py-2 whitespace-nowrap dark:bg-amber-950/50 dark:text-amber-100">
                   DED
                 </th>
-                <th colSpan={2} className="border-r border-b border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1 text-[var(--app-ink-secondary)] whitespace-nowrap">
+                <th colSpan={2} className="border-r border-b border-[var(--app-border)] bg-[var(--app-surface-muted)] px-1.5 py-1 text-[var(--app-ink-secondary)] whitespace-nowrap">
                   DataSet Schedule
                 </th>
-                <th rowSpan={2} className="border-r border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-2 text-[var(--app-ink-secondary)] whitespace-nowrap">
+                <th rowSpan={2} className="border-r border-[var(--app-border)] bg-[var(--app-surface-muted)] px-1.5 py-2 text-[var(--app-ink-secondary)] whitespace-nowrap">
                   Type
                 </th>
-                <th rowSpan={2} className="border-r border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2.5 py-2 text-left text-[var(--app-ink-secondary)] whitespace-nowrap">
+                <th rowSpan={2} className="border-r border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-2 text-left text-[var(--app-ink-secondary)]">
                   Comparison / Remarks
                 </th>
-                <th rowSpan={2} className="no-print bg-[var(--app-surface-muted)] px-2 py-2 text-center text-[var(--app-ink-secondary)] whitespace-nowrap">
+                <th rowSpan={2} className="no-print sticky right-0 z-10 border-l border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-2 text-center text-[var(--app-ink-secondary)] whitespace-nowrap shadow-[-4px_0_8px_-6px_rgba(0,0,0,0.12)]">
                   Action
                 </th>
               </tr>
@@ -1176,10 +1179,10 @@ export function EmployeeWorksheetView({
                 <th className="border-r border-[var(--app-border)] bg-amber-100/65 px-1.5 py-1 whitespace-nowrap dark:bg-amber-950/40 dark:text-amber-100">AM OUT</th>
                 <th className="border-r border-[var(--app-border)] bg-amber-100/65 px-1.5 py-1 whitespace-nowrap dark:bg-amber-950/40 dark:text-amber-100">PM IN</th>
                 <th className="border-r border-[var(--app-border)] bg-amber-100/65 px-1.5 py-1 whitespace-nowrap dark:bg-amber-950/40 dark:text-amber-100">PM OUT</th>
-                <th className="border-r border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1 text-[var(--app-ink-secondary)] whitespace-nowrap">
+                <th className="border-r border-[var(--app-border)] bg-[var(--app-surface-muted)] px-1.5 py-1 text-[var(--app-ink-secondary)] whitespace-nowrap">
                   AM IN–OUT
                 </th>
-                <th className="border-r border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1 text-[var(--app-ink-secondary)] whitespace-nowrap">
+                <th className="border-r border-[var(--app-border)] bg-[var(--app-surface-muted)] px-1.5 py-1 text-[var(--app-ink-secondary)] whitespace-nowrap">
                   PM IN–OUT
                 </th>
               </tr>
@@ -1491,7 +1494,7 @@ export function EmployeeWorksheetView({
                     </td>
 
                     {/* Comparison / Status / Remark */}
-                    <td className="border-r border-[var(--app-border)] px-2.5 py-1 text-[11px] whitespace-nowrap">
+                    <td className="border-r border-[var(--app-border)] px-2 py-1 text-[11px] leading-snug break-words min-w-[140px]">
                       {isEditingRow ? (
                         <input
                           type="text"
@@ -1518,7 +1521,7 @@ export function EmployeeWorksheetView({
                               handleCancelRowEdit();
                             }
                           }}
-                          className="w-48 rounded border border-teal-600 bg-[var(--app-surface)] px-1.5 py-0.5 text-[11px] text-[var(--app-ink)] focus:outline-none dark:border-teal-400"
+                          className="w-full min-w-[140px] max-w-[260px] rounded border border-teal-600 bg-[var(--app-surface)] px-1.5 py-0.5 text-[11px] text-[var(--app-ink)] focus:outline-none dark:border-teal-400"
                         />
                       ) : (
                         <span
@@ -1544,7 +1547,7 @@ export function EmployeeWorksheetView({
                     </td>
 
                     {/* Per-row Edit / Done / Cancel action control */}
-                    <td className="no-print px-2 py-1 text-center align-middle whitespace-nowrap">
+                    <td className="no-print sticky right-0 z-10 border-l border-[var(--app-border)] bg-[var(--app-surface)] px-1.5 py-1 text-center align-middle whitespace-nowrap shadow-[-4px_0_8px_-6px_rgba(0,0,0,0.12)]">
                       {!isRest && (
                         isEditingRow ? (
                           <div className="inline-flex items-center gap-1">
@@ -1851,6 +1854,15 @@ export function EmployeeWorksheetView({
           </div>
         );
       })()}
+
+      <ActualDtrPreviewModal
+        open={showActualDtrPreview}
+        employeeName={active.employee.name}
+        periodLabel={`${MONTH_NAMES[month - 1]} ${year}`}
+        fileName={active.sourceFileName}
+        dataUrl={active.sourceFileDataUrl}
+        onClose={() => setShowActualDtrPreview(false)}
+      />
     </div>
   );
 }

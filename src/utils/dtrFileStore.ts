@@ -56,14 +56,22 @@ export function sanitizeDtrFileName(rawName: string | undefined, fallback = 'DTR
   return clean || fallback;
 }
 
-export function openSafeDtrSourceFile(dataUrl: string | undefined | null): boolean {
-  if (!isSafeDtrSourceDataUrl(dataUrl)) return false;
+export interface DecodedDtrSourceFile {
+  bytes: Uint8Array;
+  mimeType: string;
+  isPdf: boolean;
+}
+
+export function decodeSafeDtrSourceFile(
+  dataUrl: string | undefined | null
+): DecodedDtrSourceFile | null {
+  if (!isSafeDtrSourceDataUrl(dataUrl)) return null;
   const trimmed = dataUrl.trim();
   const commaIdx = trimmed.indexOf(',');
-  if (commaIdx <= 0) return false;
+  if (commaIdx <= 0) return null;
   const header = trimmed.slice(0, commaIdx);
   const mimeMatch = header.match(/^data:(application\/pdf|image\/(?:png|jpeg|webp));base64$/i);
-  if (!mimeMatch) return false;
+  if (!mimeMatch) return null;
   const mimeType = mimeMatch[1].toLowerCase();
   const cleanBase64 = trimmed.slice(commaIdx + 1).replace(/\s+/g, '');
   try {
@@ -72,7 +80,21 @@ export function openSafeDtrSourceFile(dataUrl: string | undefined | null): boole
     for (let i = 0; i < binary.length; i += 1) {
       bytes[i] = binary.charCodeAt(i);
     }
-    const blob = new Blob([bytes], { type: mimeType });
+    return {
+      bytes,
+      mimeType,
+      isPdf: mimeType === 'application/pdf',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function openSafeDtrSourceFile(dataUrl: string | undefined | null): boolean {
+  const decoded = decodeSafeDtrSourceFile(dataUrl);
+  if (!decoded) return false;
+  try {
+    const blob = new Blob([decoded.bytes.slice().buffer], { type: decoded.mimeType });
     const blobUrl = URL.createObjectURL(blob);
     window.open(blobUrl, '_blank', 'noopener,noreferrer');
     setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);

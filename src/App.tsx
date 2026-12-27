@@ -2622,7 +2622,13 @@ export default function App() {
               </div>
             </div>
           )}
-          <div className="mx-auto w-full max-w-[1440px] p-4 sm:p-6 lg:px-8 lg:py-7">
+          <div
+            className={
+              section === 'worksheets'
+                ? 'w-full max-w-none p-3 sm:p-4 lg:px-5 lg:py-5'
+                : 'mx-auto w-full max-w-[1440px] p-4 sm:p-6 lg:px-8 lg:py-7'
+            }
+          >
             {section === 'dashboard' && (
               <DashboardView
                 settings={settings}

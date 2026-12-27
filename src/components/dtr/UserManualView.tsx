@@ -328,6 +328,14 @@ const MANUAL_SECTIONS: ManualSection[] = [
       'picture',
       'portrait',
       'email employee',
+      'actual dtr',
+      'open actual dtr',
+      'floating',
+      'preview',
+      'pop-out',
+      'done',
+      'cancel',
+      'lock',
     ],
     blocks: [
       {
@@ -349,14 +357,19 @@ const MANUAL_SECTIONS: ManualSection[] = [
               'Times shown in red mean the employee arrived late or left early compared to their schedule. Normal on-time entries stay regular color.',
           },
           {
-            lead: 'Fixing a typo or missing punch',
+            lead: 'View the Actual Uploaded DTR in a floating box',
             detail:
-              'Click directly inside any AM IN, AM OUT, PM IN, or PM OUT box and type the correct time (like 7:30 AM or 4:15 PM). Your totals update right away.',
+              'When an employee has an uploaded PDF or image DTR, click Open Actual DTR near the top of their worksheet. A draggable floating preview window pops out so you can inspect the original DTR side-by-side beside the worksheet. Drag the title bar to move it, use Zoom (− / +) or Maximize, click Download to save a copy, or press Esc to close. If you switch to another employee while it is open, the preview automatically follows them.',
+          },
+          {
+            lead: 'Editing rows safely with the per-row Edit button',
+            detail:
+              'To prevent accidental changes, every workday row is locked as read-only by default. Click the Edit button on the right side of a row to unlock its AM IN, AM OUT, PM IN, PM OUT times, Type dropdown, and Remarks field. Click Done (or press Enter) to keep your changes, or click Cancel (or press Esc) to revert that row back to how it started. The Action column is automatically hidden when printing.',
           },
           {
             lead: 'Handy shortcut buttons at the top',
             detail:
-              'Click Fill from Schedule to auto-fill blank weekdays with their normal hours, Undo to step back if you made a mistake, Email Employee to send only that person’s DTR summary, or Clear Worksheet to start that person’s month over.',
+              'Click Fill On-Time to auto-fill blank weekdays with their normal hours, Undo to step back if you made a mistake, Email Employee to send only that person’s DTR summary, or Clear to start that person’s month over.',
           },
         ],
       },
@@ -366,12 +379,12 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Choose a Day Type',
             detail:
-              'On any date row, use the Type dropdown to mark Rest Day, Holiday, OB (Official Business), CTO (Compensatory Time Off), Half-Day, or Absent.',
+              'Click Edit on a date row first, then use the Type dropdown to mark Regular, OB / Travel, CTO (Compensatory Time Off), Holiday, Leave, or Custom. Click Done when finished or Cancel to discard.',
           },
           {
             lead: 'Pick Paid CSC Leaves',
             detail:
-              'If a staff member filed an approved leave (Sick Leave, Vacation Leave, Special Privilege Leave, Wellness Leave, Solo Parent, Maternity, Paternity, etc.), select it from the CSC Eligible Leaves menu so it is counted properly with pay.',
+              'If a staff member filed an approved leave (Sick Leave, Vacation Leave, Special Privilege Leave, Wellness Leave, Solo Parent, Maternity, Paternity, etc.), hover or click Leave inside the Type dropdown and select it from the CSC Eligible Leaves menu so it is counted properly with pay.',
           },
           {
             lead: 'Automatic Leave / Service Credits Deduction',
@@ -477,9 +490,9 @@ const MANUAL_SECTIONS: ManualSection[] = [
               'Use the left menu to open JHS Form 7, SHS Form 7, JHS-MPWRS, SHS-MPWRS, and Transmittals. The dates of Absences/Leaves ("A") and Lates/Undertime ("T/U") are listed clearly for each person.',
           },
           {
-            lead: 'Type Cause, Division Action & Movement Notes',
+            lead: 'Type Cause, Division Action, School/Assignment & Movement Notes',
             detail:
-              'Click directly in the Cause or Division Action columns to type notes (for example, "With Full Pay" or "Sick Leave"). You can also add special notes like Transferred, Resigned, Retired, or Promoted.',
+              'Click directly in the Cause or Division Action columns to type notes (for example, "With Full Pay" or "Sick Leave"). On Transmittals, you can also edit each employee’s School / Assignment inline. You can add special notes like Transferred, Resigned, Retired, or Promoted.',
           },
           {
             lead: 'Optional "Hide NONE" switch',
