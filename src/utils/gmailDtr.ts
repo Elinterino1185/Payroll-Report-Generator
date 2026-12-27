@@ -191,6 +191,7 @@ export interface DtrEmailTemplate {
   subjectTemplate: string;
   openingNote: string;
   correctionNote: string;
+  includeCredits?: boolean;
 }
 
 export const DEFAULT_DTR_EMAIL_TEMPLATE: DtrEmailTemplate = {
@@ -199,6 +200,7 @@ export const DEFAULT_DTR_EMAIL_TEMPLATE: DtrEmailTemplate = {
     'Please review your recorded daily AM/PM timestamps, absences, and deductions carefully.',
   correctionNote:
     'If you notice any missing punch, discrepancy, or error requiring correction, please reply directly within three (3) business days from receipt of this email with your written justification and supporting documents. Attach the accomplished Manual DTR form for verification and adjustment. Otherwise, it will be deemed final and reported accordingly to the payroll report for the period covered. No further disputes shall be entertained once submitted to the higher office.',
+  includeCredits: true,
 };
 
 const STORAGE_DTR_EMAIL_TEMPLATE = 'payroll_reports_dtr_email_template_v1';
@@ -229,6 +231,8 @@ export function loadSavedEmailTemplate(): DtrEmailTemplate {
       correctionNote: isOldDefault
         ? DEFAULT_DTR_EMAIL_TEMPLATE.correctionNote
         : savedCorrection,
+      includeCredits:
+        typeof parsed.includeCredits === 'boolean' ? parsed.includeCredits : true,
     };
   } catch {
     return DEFAULT_DTR_EMAIL_TEMPLATE;
@@ -284,25 +288,29 @@ export function buildEmployeeDtrEmail(
   );
 
   const activeDays = summary.days.filter((d) => d.status !== 'weekend');
+  const includeCredits = tpl.includeCredits !== false;
   const lc = summary.leaveCredits;
   const isNonTeaching = lc.category === 'non_teaching';
 
-  const creditTextLines: string[] = ['', 'Leave / Service Credits Status:'];
-  if (isNonTeaching) {
-    creditTextLines.push(
-      `Vacation Leave (VL) Credits: Beginning ${lc.vl.beginning !== undefined ? formatCreditValue(lc.vl.beginning) : 'Not yet encoded'} | Deducted (VL-WP): ${formatCreditValue(lc.vl.deducted)} day(s) | Remaining: ${lc.vl.remaining !== undefined ? formatCreditValue(lc.vl.remaining) : '—'}${lc.vl.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.vl.shortfall)} day(s)]` : ''}`,
-      `Sick Leave (SL) Credits: Beginning ${lc.sl.beginning !== undefined ? formatCreditValue(lc.sl.beginning) : 'Not yet encoded'} | Deducted (Sick Leave With Pay): ${formatCreditValue(lc.sl.deducted)} day(s) | Remaining: ${lc.sl.remaining !== undefined ? formatCreditValue(lc.sl.remaining) : '—'}${lc.sl.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.sl.shortfall)} day(s)]` : ''}`
-    );
-  } else {
-    creditTextLines.push(
-      `Vacation Service Credits (VSC): Beginning ${lc.vsc.beginning !== undefined ? formatCreditValue(lc.vsc.beginning) : 'Not yet encoded'} | Deducted (Sick Leave With Pay): ${formatCreditValue(lc.vsc.deducted)} day(s) | Remaining: ${lc.vsc.remaining !== undefined ? formatCreditValue(lc.vsc.remaining) : '—'}${lc.vsc.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.vsc.shortfall)} day(s)]` : ''}`
-    );
+  const creditTextLines: string[] = [];
+  if (includeCredits) {
+    creditTextLines.push('', 'Leave / Service Credits Status:');
+    if (isNonTeaching) {
+      creditTextLines.push(
+        `Vacation Leave (VL) Credits: Beginning ${lc.vl.beginning !== undefined ? formatCreditValue(lc.vl.beginning) : 'Not yet encoded'} | Deducted (VL-WP): ${formatCreditValue(lc.vl.deducted)} day(s) | Remaining: ${lc.vl.remaining !== undefined ? formatCreditValue(lc.vl.remaining) : '—'}${lc.vl.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.vl.shortfall)} day(s)]` : ''}`,
+        `Sick Leave (SL) Credits: Beginning ${lc.sl.beginning !== undefined ? formatCreditValue(lc.sl.beginning) : 'Not yet encoded'} | Deducted (Sick Leave With Pay): ${formatCreditValue(lc.sl.deducted)} day(s) | Remaining: ${lc.sl.remaining !== undefined ? formatCreditValue(lc.sl.remaining) : '—'}${lc.sl.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.sl.shortfall)} day(s)]` : ''}`
+      );
+    } else {
+      creditTextLines.push(
+        `Vacation Service Credits (VSC): Beginning ${lc.vsc.beginning !== undefined ? formatCreditValue(lc.vsc.beginning) : 'Not yet encoded'} | Deducted (Sick Leave With Pay): ${formatCreditValue(lc.vsc.deducted)} day(s) | Remaining: ${lc.vsc.remaining !== undefined ? formatCreditValue(lc.vsc.remaining) : '—'}${lc.vsc.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.vsc.shortfall)} day(s)]` : ''}`
+      );
+    }
   }
 
   const textLines: string[] = [
     `Dear ${emp.name},`,
     '',
-    `Please find below your individual Daily Time Record (DTR) summary and leave/service credits status from ${schoolName}${settings.regionDivision ? ` (${settings.regionDivision})` : ''} for ${monthLabel}.`,
+    `Please find below your individual Daily Time Record (DTR) summary${includeCredits ? ' and leave/service credits status' : ''} from ${schoolName}${settings.regionDivision ? ` (${settings.regionDivision})` : ''} for ${monthLabel}.`,
     openingNote,
     '',
     `Employee No.: ${emp.empNo || '—'}`,
@@ -419,6 +427,30 @@ export function buildEmployeeDtrEmail(
     ? 'SL credits deduct automatically on Sick Leave With Pay; VL credits deduct on Vacation Leave With Pay.'
     : 'VSC deducts automatically when Sick Leave With Pay is tagged.';
 
+  const creditsSectionHtml = includeCredits
+    ? `
+        <div style="margin-bottom:16px;">
+          <div style="font-size:11px;font-weight:bold;letter-spacing:0.04em;text-transform:uppercase;color:#115e59;margin-bottom:6px;">
+            Leave / Service Credits Status
+          </div>
+          <table style="width:100%;border-collapse:collapse;background:#ffffff;border:1px solid #d8ded9;font-size:12px;">
+            <thead>
+              <tr style="background:#e6ece8;color:#1d2823;">
+                <th style="border:1px solid #c9d2cc;padding:6px 10px;text-align:left;">Credit Type</th>
+                <th style="border:1px solid #c9d2cc;padding:6px 10px;text-align:center;">Beginning</th>
+                <th style="border:1px solid #c9d2cc;padding:6px 10px;text-align:center;">Deducted</th>
+                <th style="border:1px solid #c9d2cc;padding:6px 10px;text-align:center;">Remaining</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${creditRowsHtml}
+            </tbody>
+          </table>
+          <div style="margin-top:4px;font-size:11px;color:#64746b;">${escapeHtml(creditsNoteText)}</div>
+          ${creditsShortfallHtml}
+        </div>`
+    : '';
+
   const htmlBody = `<!doctype html>
 <html>
   <body style="margin:0;padding:16px;background:#f4f3ef;font-family:Arial,Helvetica,sans-serif;color:#1d2823;">
@@ -426,13 +458,13 @@ export function buildEmployeeDtrEmail(
       <div style="background:#1a2c25;color:#f2f7f4;padding:18px 22px;">
         <div style="font-size:11px;letter-spacing:0.06em;text-transform:uppercase;color:#93aba1;">${escapeHtml(settings.regionDivision)}</div>
         <div style="font-size:18px;font-weight:bold;margin-top:3px;">${escapeHtml(schoolName)}</div>
-        <div style="font-size:12px;color:#cfe2da;margin-top:4px;">Individual Daily Time Record (DTR) &amp; Leave Credits — ${escapeHtml(monthLabel)}</div>
+        <div style="font-size:12px;color:#cfe2da;margin-top:4px;">Individual Daily Time Record (DTR)${includeCredits ? ' &amp; Leave Credits' : ''} — ${escapeHtml(monthLabel)}</div>
       </div>
 
       <div style="padding:20px 22px;font-size:13px;line-height:1.5;">
         <p style="margin:0 0 12px;">Dear <strong>${escapeHtml(emp.name)}</strong>,</p>
         <p style="margin:0 0 16px;color:#4a5c54;">
-          Below is your individual Daily Time Record summary and leave/service credits status for <strong>${escapeHtml(monthLabel)}</strong>.
+          Below is your individual Daily Time Record summary${includeCredits ? ' and leave/service credits status' : ''} for <strong>${escapeHtml(monthLabel)}</strong>.
           ${escapeHtml(openingNote)}
         </p>
 
@@ -454,26 +486,7 @@ export function buildEmployeeDtrEmail(
           </tr>
         </table>
 
-        <div style="margin-bottom:16px;">
-          <div style="font-size:11px;font-weight:bold;letter-spacing:0.04em;text-transform:uppercase;color:#115e59;margin-bottom:6px;">
-            Leave / Service Credits Status
-          </div>
-          <table style="width:100%;border-collapse:collapse;background:#ffffff;border:1px solid #d8ded9;font-size:12px;">
-            <thead>
-              <tr style="background:#e6ece8;color:#1d2823;">
-                <th style="border:1px solid #c9d2cc;padding:6px 10px;text-align:left;">Credit Type</th>
-                <th style="border:1px solid #c9d2cc;padding:6px 10px;text-align:center;">Beginning</th>
-                <th style="border:1px solid #c9d2cc;padding:6px 10px;text-align:center;">Deducted</th>
-                <th style="border:1px solid #c9d2cc;padding:6px 10px;text-align:center;">Remaining</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${creditRowsHtml}
-            </tbody>
-          </table>
-          <div style="margin-top:4px;font-size:11px;color:#64746b;">${escapeHtml(creditsNoteText)}</div>
-          ${creditsShortfallHtml}
-        </div>
+        ${creditsSectionHtml}
 
         <div style="overflow-x:auto;">
           <table style="width:100%;border-collapse:collapse;font-size:11px;">

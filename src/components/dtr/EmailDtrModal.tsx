@@ -544,8 +544,23 @@ export function EmailDtrModal({
                       )}
                 </div>
                 <p className="mt-1">
-                  Auto-drafted email includes each employee&apos;s daily AM/PM logs, deductions, leave/service credits status (VSC for teachers; VL/SL for non-teaching personnel), and Form 7 remarks — plus the Manual DTR correction notice. Attachment is strictly the individual DTR (uploaded source DTR or Civil Service Form 48; administrative payroll reports like Form 7 or MPWRS are never attached).
+                  Auto-drafted email includes each employee&apos;s daily AM/PM logs, deductions
+                  {emailTemplate.includeCredits !== false
+                    ? ', leave/service credits status (VSC for teachers; VL/SL for non-teaching personnel),'
+                    : ''}{' '}
+                  and Form 7 remarks — plus the Manual DTR correction notice. Attachment is strictly the individual DTR (uploaded source DTR or Civil Service Form 48; administrative payroll reports like Form 7 or MPWRS are never attached).
                 </p>
+                <label className="mt-2.5 flex cursor-pointer items-center gap-2 border-t border-[var(--app-border)] pt-2 text-[11px] font-medium text-[var(--app-ink)] select-none">
+                  <input
+                    type="checkbox"
+                    checked={emailTemplate.includeCredits !== false}
+                    onChange={(e) => updateTemplate({ includeCredits: e.target.checked })}
+                    className="h-3.5 w-3.5 rounded border-[var(--app-border)] accent-teal-700"
+                  />
+                  <span>
+                    Include Leave / Service Credits status in email (VSC for teachers; VL/SL for non-teaching personnel)
+                  </span>
+                </label>
               </div>
 
               {showDraftEditor && (

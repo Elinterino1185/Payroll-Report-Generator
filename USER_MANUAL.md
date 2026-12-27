@@ -96,7 +96,7 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 1. Make sure each employee’s email address is filled in under **DataSet** (read automatically from your DataSet Excel file).
 2. Switch the bottom-left toggle to **Online Mode**.
 3. Click **Email DTRs** on the **Dashboard** to send to multiple staff, or click **Email Employee** inside a specific **Employee Worksheet** to email just that employee.
-4. Sign in with any school, DepEd, or personal Google account, review the list, and click **Send**. Each email includes the employee's daily DTR summary, deductions, and **Leave / Service Credits Status** (VSC for Teachers; VL/SL for Non-Teaching Personnel showing beginning balance, days deducted, and remaining balance), plus the official notice instructing staff to submit any written justification and accomplished Manual DTR within three (3) business days from receipt. The email attaches **only** the individual DTR (the uploaded source DTR or Civil Service Form 48 DTR)—administrative payroll reports (Form 7, MPWRS, Transmittals) are strictly excluded from employee emails.
+4. Sign in with any school, DepEd, or personal Google account, review the list, check or uncheck **Include Leave / Service Credits status in email** (optional), and click **Send**. When checked, each email includes the employee's daily DTR summary, deductions, and **Leave / Service Credits Status** (VSC for Teachers; VL/SL for Non-Teaching Personnel showing beginning balance, days deducted, and remaining balance), plus the official notice instructing staff to submit any written justification and accomplished Manual DTR within three (3) business days from receipt. The email attaches **only** the individual DTR (the uploaded source DTR or Civil Service Form 48 DTR)—administrative payroll reports (Form 7, MPWRS, Transmittals) are strictly excluded from employee emails.
 
 ---
 
@@ -115,7 +115,7 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 - **Appearance & Theme**: Choose from **6 eye-comfort themes** (`Day`, `Dusk`, `Royal`, `Parchment`, `Midnight`, and `Graphite`) with live preview cards.
 - **Rules & Holidays**: Manage holidays, suspensions, grace period, and half-day computation rules.
 - **Signatories**: Enter Prepared By, Certified Correct By, Approved By, HRMO, District, and PSDS names.
-- **Security & Advanced**: Update your password/security questions, download backups, or click **Check for Updates** (in **Online Mode**) to check updates (*"Checking new updates releases..."*), download newer desktop versions, and click **Restart & Install**—your saved school records and photos remain safe.
+- **Security & Advanced**: Update your password/security questions, download backups, or click **Check for Updates** (in **Online Mode**) to check updates (*"Checking new updates releases..."*). When a newer version is available, the app asks for your confirmation (**Download Update**) before downloading—once finished, click **Restart & Install**, and your saved school records and photos remain safe.
 - **Release Notes Pop-Up**: When signed in while connected online, any newly published release announcement pops up automatically with highlights and an optional update link.
 
 ---

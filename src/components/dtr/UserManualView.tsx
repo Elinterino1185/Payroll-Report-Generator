@@ -534,7 +534,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Step 3 — Use any school, DepEd, or Gmail account',
             detail:
-              'Click Email DTRs on the Dashboard to send to multiple staff, or click Email Employee inside a specific Employee Worksheet to email just that person. The sender email defaults to the email entered during first-time setup and can be changed anytime. Each email includes the employee’s daily DTR summary, deductions, and Leave / Service Credits Status (VSC for Teachers; VL/SL for Non-Teaching Personnel showing beginning, deducted, and remaining days), plus the official 3-business-day correction notice. Only the employee’s individual DTR (the uploaded source file or Civil Service Form 48 DTR) is attached—administrative reports like Form 7 and MPWRS are never attached to employee emails.',
+              'Click Email DTRs on the Dashboard to send to multiple staff, or click Email Employee inside a specific Employee Worksheet to email just that person. The sender email defaults to the email entered during first-time setup and can be changed anytime. Use the optional Include Leave / Service Credits status in email checkbox to choose whether to include VSC (Teachers) or VL/SL (Non-Teaching Personnel) balances in the email body alongside the daily DTR summary, deductions, and official 3-business-day correction notice. Only the employee’s individual DTR (the uploaded source file or Civil Service Form 48 DTR) is attached—administrative reports like Form 7 and MPWRS are never attached to employee emails.',
           },
         ],
       },
@@ -663,7 +663,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Update inside the app—no need to uninstall',
             detail:
-              'Switch to Online Mode, go to School Settings → Advanced, and click Check for Updates. While checking, the status displays "Checking new updates releases". When a newer version is ready, wait for the download bar to finish, then click Restart & Install.',
+              'Switch to Online Mode, go to School Settings → Advanced, and click Check for Updates. While checking, the status displays "Checking new updates releases". When a newer version is available, the app asks for your confirmation (Download Update) before downloading—once finished, click Restart & Install.',
           },
           {
             lead: 'Release Notes Pop-Up after login',

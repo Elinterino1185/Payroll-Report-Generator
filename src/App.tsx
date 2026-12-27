@@ -2406,6 +2406,8 @@ export default function App() {
                       <span className="text-[11px] text-teal-800/85 dark:text-teal-200/80">
                         {desktopUpdateNotice.status === 'downloaded'
                           ? 'Restart to apply the updated build directly — no reinstall or reactivation needed.'
+                          : desktopUpdateNotice.status === 'available'
+                          ? 'A newer version is ready. Would you like to download it now?'
                           : desktopUpdateNotice.message}
                       </span>
                     </div>
@@ -2422,6 +2424,41 @@ export default function App() {
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
+                  {desktopUpdateNotice.status === 'available' &&
+                    window.desktopApp?.downloadUpdate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          desktopUpdateDismissedRef.current = false;
+                          setDesktopUpdateNotice((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  status: 'downloading',
+                                  percent: 0,
+                                  message: 'Starting download...',
+                                }
+                              : null
+                          );
+                          void window.desktopApp
+                            ?.downloadUpdate?.()
+                            .then((res) => {
+                              if (res && !res.ok) {
+                                showToast(
+                                  res.error || 'Unable to download the update right now.'
+                                );
+                              }
+                            })
+                            .catch(() => {
+                              showToast('Unable to download the update right now.');
+                            });
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download Update
+                      </button>
+                    )}
                   {desktopUpdateNotice.status === 'downloaded' && (
                     <button
                       type="button"
@@ -2801,6 +2838,33 @@ export default function App() {
             })
             .finally(() => {
               setDesktopUpdateChecking(false);
+            });
+        }}
+        onDownloadDesktopUpdate={() => {
+          if (!window.desktopApp?.downloadUpdate) return;
+          desktopUpdateDismissedRef.current = false;
+          setDesktopUpdateFeedback('Starting update download...');
+          setDesktopUpdateNotice((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: 'downloading',
+                  percent: 0,
+                  message: 'Starting download...',
+                }
+              : null
+          );
+          void window.desktopApp
+            .downloadUpdate()
+            .then((res) => {
+              if (res && !res.ok) {
+                setDesktopUpdateFeedback(
+                  res.error || 'Unable to download the update right now.'
+                );
+              }
+            })
+            .catch(() => {
+              setDesktopUpdateFeedback('Unable to download the update right now.');
             });
         }}
         onInstallDesktopUpdate={() => window.desktopApp?.quitAndInstallUpdate?.()}

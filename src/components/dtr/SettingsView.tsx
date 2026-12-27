@@ -185,6 +185,8 @@ export function SettingsView({
   const [confirmResetDefaults, setConfirmResetDefaults] = useState(false);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateDownloading, setUpdateDownloading] = useState(false);
+  const [updateAvailableVersion, setUpdateAvailableVersion] = useState<string | null>(null);
   const [updateReadyVersion, setUpdateReadyVersion] = useState<string | null>(null);
   const [updateNotice, setUpdateNotice] = useState<{
     type: 'ok' | 'warn' | 'err';
@@ -196,13 +198,29 @@ export function SettingsView({
     const unsubscribe = window.desktopApp?.onUpdateStatus?.((payload) => {
       if (payload.status === 'downloaded') {
         setUpdateBusy(false);
+        setUpdateDownloading(false);
+        setUpdateAvailableVersion(null);
         setUpdateReadyVersion(payload.version || 'latest');
         setUpdateNotice({ type: 'ok', text: payload.message });
+      } else if (payload.status === 'downloading') {
+        setUpdateBusy(false);
+        setUpdateDownloading(true);
+        setUpdateAvailableVersion(null);
+        setUpdateNotice({ type: 'warn', text: payload.message });
+      } else if (payload.status === 'available') {
+        setUpdateBusy(false);
+        setUpdateDownloading(false);
+        setUpdateAvailableVersion(payload.version || 'latest');
+        setUpdateNotice({ type: 'warn', text: payload.message });
       } else if (payload.status === 'error') {
         setUpdateBusy(false);
+        setUpdateDownloading(false);
+        setUpdateAvailableVersion(null);
         setUpdateNotice({ type: 'err', text: payload.message });
       } else if (payload.status === 'not-available') {
         setUpdateBusy(false);
+        setUpdateDownloading(false);
+        setUpdateAvailableVersion(null);
         setUpdateNotice({ type: 'ok', text: payload.message });
       } else {
         setUpdateNotice({ type: 'warn', text: payload.message });
@@ -286,11 +304,15 @@ export function SettingsView({
 
     setUpdateBusy(true);
     setUpdateNotice(null);
+    setUpdateAvailableVersion(null);
     try {
       if (window.desktopApp?.checkForUpdates) {
         const res = await window.desktopApp.checkForUpdates();
         if (res.downloaded) {
+          setUpdateAvailableVersion(null);
           setUpdateReadyVersion(res.version || 'latest');
+        } else if (res.available && !res.error) {
+          setUpdateAvailableVersion(res.version || 'latest');
         }
         setUpdateNotice({
           type: res.error ? 'err' : res.downloaded ? 'ok' : res.available ? 'warn' : 'ok',
@@ -338,6 +360,32 @@ export function SettingsView({
       });
     } finally {
       setUpdateBusy(false);
+    }
+  };
+
+  const handleDownloadUpdate = async () => {
+    if (!window.desktopApp?.downloadUpdate) return;
+    setUpdateDownloading(true);
+    setUpdateAvailableVersion(null);
+    setUpdateNotice({ type: 'warn', text: 'Starting update download...' });
+    try {
+      const res = await window.desktopApp.downloadUpdate();
+      if (!res?.ok) {
+        setUpdateDownloading(false);
+        setUpdateNotice({
+          type: 'err',
+          text: res?.error || 'Unable to download the update right now.',
+        });
+      }
+    } catch (err) {
+      setUpdateDownloading(false);
+      setUpdateNotice({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Unable to download the update right now.',
+      });
     }
   };
 
@@ -1152,6 +1200,34 @@ export function SettingsView({
           >
             <span>{updateNotice.text}</span>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {updateAvailableVersion && !updateReadyVersion && !updateDownloading && window.desktopApp?.downloadUpdate && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadUpdate()}
+                    className="inline-flex items-center gap-1 rounded-md bg-teal-700 px-3 py-1 text-[11px] font-semibold text-white hover:bg-teal-800 whitespace-nowrap dark:bg-teal-600 dark:hover:bg-teal-500"
+                  >
+                    <Download className="h-3 w-3" />
+                    Download Update v{updateAvailableVersion}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUpdateAvailableVersion(null);
+                      setUpdateNotice(null);
+                    }}
+                    className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--app-ink-secondary)] hover:text-[var(--app-ink)] whitespace-nowrap"
+                  >
+                    Not Now
+                  </button>
+                </>
+              )}
+              {updateDownloading && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Downloading...
+                </span>
+              )}
               {updateReadyVersion && window.desktopApp?.quitAndInstallUpdate && (
                 <button
                   type="button"

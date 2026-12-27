@@ -288,6 +288,7 @@ async function bootLicensedWorkspace(licenseCheck) {
   scheduleSilentBuildUpdateCheck();
 }
 
+let updateAvailableVersion = null;
 let updateDownloadedVersion = null;
 let updateBootTimer = null;
 let updatePeriodicTimer = null;
@@ -317,7 +318,7 @@ function sendUpdateStatus(payload) {
 }
 
 if (autoUpdater) {
-  autoUpdater.autoDownload = true;
+  autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
 
   autoUpdater.on('checking-for-update', () => {
@@ -329,10 +330,11 @@ if (autoUpdater) {
 
   autoUpdater.on('update-available', (info) => {
     const nextVersion = info?.version || 'latest';
+    updateAvailableVersion = nextVersion;
     sendUpdateStatus({
       status: 'available',
       version: nextVersion,
-      message: `Update v${nextVersion} found. Downloading in the background...`,
+      message: `Update v${nextVersion} is available. Would you like to download it now?`,
     });
   });
 
@@ -347,6 +349,7 @@ if (autoUpdater) {
 
   autoUpdater.on('update-downloaded', (info) => {
     const nextVersion = info?.version || 'latest';
+    updateAvailableVersion = null;
     updateDownloadedVersion = nextVersion;
     sendUpdateStatus({
       status: 'downloaded',
@@ -357,6 +360,7 @@ if (autoUpdater) {
   });
 
   autoUpdater.on('update-not-available', () => {
+    updateAvailableVersion = null;
     sendUpdateStatus({
       status: 'not-available',
       version: APP_VERSION,
@@ -365,6 +369,7 @@ if (autoUpdater) {
   });
 
   autoUpdater.on('error', (err) => {
+    updateAvailableVersion = null;
     const raw = err instanceof Error ? err.message : String(err || 'Update check failed.');
     const friendly = /404|releases feed|Cannot find latest\.yml/i.test(raw)
       ? 'No public update release found on GitHub yet. Make sure the GitHub repository is Public and a newer release has finished building.'
@@ -433,15 +438,17 @@ ipcMain.handle('app:check-for-updates', async () => {
     const result = await autoUpdater.checkForUpdates();
     const nextVersion = result?.updateInfo?.version;
     if (nextVersion && nextVersion !== APP_VERSION) {
+      updateAvailableVersion = nextVersion;
       return {
         available: true,
         downloaded: Boolean(updateDownloadedVersion),
         version: nextVersion,
         message: updateDownloadedVersion
           ? `Update v${nextVersion} is downloaded and ready to install.`
-          : `Update v${nextVersion} found and downloading in the background...`,
+          : `Update v${nextVersion} is available. Would you like to download it now?`,
       };
     }
+    updateAvailableVersion = null;
     return {
       available: false,
       version: APP_VERSION,
@@ -458,6 +465,35 @@ ipcMain.handle('app:check-for-updates', async () => {
       version: APP_VERSION,
       message: friendly,
     };
+  }
+});
+
+ipcMain.handle('app:download-update', async () => {
+  if (isLockedState) {
+    return { ok: false, error: 'Activate this PC first before downloading updates.' };
+  }
+  if (!hasAutoUpdaterConfig()) {
+    return { ok: false, error: 'Automatic updates are not configured in this build.' };
+  }
+  if (updateDownloadedVersion) {
+    return { ok: true, alreadyDownloaded: true, version: updateDownloadedVersion };
+  }
+  try {
+    sendUpdateStatus({
+      status: 'downloading',
+      version: updateAvailableVersion || undefined,
+      percent: 0,
+      message: `Starting download for update${updateAvailableVersion ? ` v${updateAvailableVersion}` : ''}...`,
+    });
+    await autoUpdater.downloadUpdate();
+    return { ok: true, version: updateAvailableVersion || undefined };
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : 'Unable to download the update right now.';
+    sendUpdateStatus({
+      status: 'error',
+      message: raw,
+    });
+    return { ok: false, error: raw };
   }
 });
 

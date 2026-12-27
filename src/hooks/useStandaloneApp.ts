@@ -28,6 +28,12 @@ export interface DesktopBridge {
     version?: string;
     message: string;
   }>;
+  downloadUpdate?: () => Promise<{
+    ok: boolean;
+    alreadyDownloaded?: boolean;
+    version?: string;
+    error?: string;
+  }>;
   quitAndInstallUpdate?: () => void;
   signInWithGoogleDesktop?: (options?: {
     scopes?: string[];
