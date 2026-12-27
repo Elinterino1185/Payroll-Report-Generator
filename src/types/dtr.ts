@@ -107,9 +107,33 @@ export interface EmployeeMonthlySheet {
   importedAt?: string;
 }
 
+export type HolidayTargetGroup = 'all' | 'teachers' | 'non_teaching' | 'jhs' | 'shs';
+
 export interface HolidayEntry {
   day: number;
   label: string;
+  appliesTo?: HolidayTargetGroup; // Defaults to 'all' for backwards compatibility
+}
+
+export type EventHistoryAction =
+  | 'added'
+  | 'updated'
+  | 'removed'
+  | 'auto_filled'
+  | 'applied'
+  | 'cleared';
+
+export interface EventHistoryLogEntry {
+  id: string;
+  timestamp: string; // ISO string
+  action: EventHistoryAction;
+  periodMonth: number;
+  periodYear: number;
+  summary: string;
+  details?: string;
+  targetGroup?: HolidayTargetGroup;
+  affectedEmployees?: number;
+  affectedDays?: number;
 }
 
 export interface SchoolSettings {
@@ -138,6 +162,7 @@ export interface SchoolSettings {
   psdsDistrict?: string;
   schoolLogoDataUrl?: string;
   holidaysByMonth: Record<string, HolidayEntry[]>; // key: "YYYY-MM"
+  eventHistoryLog?: EventHistoryLogEntry[];
 }
 
 export type DayAttendanceStatus =

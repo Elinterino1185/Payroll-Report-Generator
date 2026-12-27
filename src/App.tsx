@@ -32,6 +32,8 @@ import {
   DailyAttendanceEntry,
   DtrAppSection,
   EmployeeMonthlySheet,
+  EventHistoryLogEntry,
+  HolidayEntry,
   ParsedDtrRecordFromApi,
   PersonnelStatusNote,
   ReportHistorySnapshot,
@@ -44,13 +46,14 @@ import {
 } from './data/schoolData';
 import {
   computeEmployeeAttendance,
+  doesHolidayApplyToEmployee,
   getDaysInMonth,
+  getHolidayTargetGroupLabel,
   getMonthKey,
   getWeekdayKey,
   MONTH_NAMES,
   normalizeTimeString,
 } from './utils/dtrEngine';
-import { resolvePersonnelCategory } from './utils/cscLeaveRules';
 import {
   exportAllReportsExcel,
   exportBothTransmittalsExcel,
@@ -69,12 +72,13 @@ import { DataSetView } from './components/dtr/DataSetView';
 import { ReportsView, ReportTab } from './components/dtr/ReportsView';
 import { TransmittalView } from './components/dtr/TransmittalView';
 import { HistoryView } from './components/dtr/HistoryView';
-import { SettingsView } from './components/dtr/SettingsView';
+import { SettingsTab, SettingsView } from './components/dtr/SettingsView';
 import { UserManualView } from './components/dtr/UserManualView';
 import { AdminLoginView } from './components/dtr/AdminLoginView';
 import { MotherConsoleModal } from './components/dtr/MotherConsoleModal';
 import { ReleaseNotesModal } from './components/dtr/ReleaseNotesModal';
 import { EmailDtrModal } from './components/dtr/EmailDtrModal';
+import { EventHistoryModal } from './components/dtr/EventHistoryModal';
 import { ContactDeveloperWidget } from './components/dtr/ContactDeveloperWidget';
 import {
   UploadModalSummary,
@@ -513,6 +517,9 @@ export default function App() {
         saved.holidaysByMonth && typeof saved.holidaysByMonth === 'object'
           ? saved.holidaysByMonth
           : DEFAULT_SCHOOL_SETTINGS.holidaysByMonth,
+      eventHistoryLog: Array.isArray(saved.eventHistoryLog)
+        ? saved.eventHistoryLog
+        : [],
     };
   });
   // Keyed by "YYYY-MM" -> { [employeeId]: EmployeeMonthlySheet }
@@ -539,6 +546,9 @@ export default function App() {
     new Map()
   );
   const [pdfTargetEmployeeId, setPdfTargetEmployeeId] = useState<string | null>(null);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('profile');
+  const [settingsTabNonce, setSettingsTabNonce] = useState(0);
+  const [eventHistoryModalOpen, setEventHistoryModalOpen] = useState(false);
   const [dataSetStartRow, setDataSetStartRow] = useState<number>(() => {
     const saved = loadJson<{ startRow?: number } | null>(STORAGE_DATASET_RANGE, null);
     return typeof saved?.startRow === 'number' && saved.startRow >= 1 ? saved.startRow : 5;
@@ -628,6 +638,9 @@ export default function App() {
           typeof state.settings.holidaysByMonth === 'object'
             ? state.settings.holidaysByMonth
             : DEFAULT_SCHOOL_SETTINGS.holidaysByMonth,
+        eventHistoryLog: Array.isArray(state.settings.eventHistoryLog)
+          ? state.settings.eventHistoryLog
+          : [],
       });
     }
     if (typeof state.dataSetStartRow === 'number' && state.dataSetStartRow >= 1) {
@@ -981,6 +994,7 @@ export default function App() {
         ...(prev.holidaysByMonth || {}),
         ...(snapshot.settingsSnapshot.holidaysByMonth || {}),
       },
+      eventHistoryLog: prev.eventHistoryLog || snapshot.settingsSnapshot.eventHistoryLog || [],
     }));
     setUndoStacks({});
     setActiveHistoryId(snapshot.id);
@@ -1465,7 +1479,11 @@ export default function App() {
     if (!emp) return;
     pushUndoSnapshot(employeeId);
     const daysCount = getDaysInMonth(year, month);
-    const holidays = new Set((settings.holidaysByMonth[monthKey] || []).map((h) => h.day));
+    const holidays = new Set(
+      (settings.holidaysByMonth[monthKey] || [])
+        .filter((h) => doesHolidayApplyToEmployee(h, emp))
+        .map((h) => h.day)
+    );
     const entries: Record<number, DailyAttendanceEntry> = {};
 
     for (let d = 1; d <= daysCount; d++) {
@@ -1516,43 +1534,57 @@ export default function App() {
     showToast(`Cleared all DTR logs for ${MONTH_NAMES[month - 1]} ${year}`);
   };
 
+  const handleOpenRulesAndHolidays = useCallback(() => {
+    setSettingsInitialTab('rules');
+    setSettingsTabNonce((n) => n + 1);
+    setSection('settings');
+  }, []);
+
+  const handleClearEventHistory = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      eventHistoryLog: [],
+    }));
+    showToast('Event history log cleared');
+  }, []);
+
   const handleApplyHolidayRulesToDashboard = useCallback(
     ({
-      targetGroup,
       month: targetMonth,
       year: targetYear,
       holidays,
     }: {
-      targetGroup: 'all' | 'teachers' | 'non_teaching';
       month: number;
       year: number;
-      holidays: { day: number; label: string }[];
+      holidays: HolidayEntry[];
     }) => {
       const targetMonthKey = getMonthKey(targetYear, targetMonth);
-      const targetEmployees = employees.filter((emp) => {
-        if (targetGroup === 'all') return true;
-        const cat = resolvePersonnelCategory(emp);
-        if (targetGroup === 'teachers') return cat === 'teaching';
-        if (targetGroup === 'non_teaching') return cat === 'non_teaching';
-        return true;
-      });
 
-      if (targetEmployees.length === 0 || holidays.length === 0) {
-        return { updatedEmployeesCount: 0, updatedDaysCount: 0 };
+      if (employees.length === 0 || holidays.length === 0) {
+        return {
+          updatedEmployeesCount: 0,
+          updatedDaysCount: 0,
+          skippedEntriesCount: 0,
+        };
       }
 
       const daysInMonth = getDaysInMonth(targetYear, targetMonth);
       const currentMonthSheets = { ...(sheetsByMonthRef.current[targetMonthKey] || {}) };
       let totalEmployeesUpdated = 0;
       let totalDaysUpdated = 0;
+      let totalSkippedEntries = 0;
+      const eventBreakdown: string[] = [];
 
-      for (const emp of targetEmployees) {
-        const existingSheet = currentMonthSheets[emp.id];
-        const entries: Record<number, DailyAttendanceEntry> = { ...(existingSheet?.entries || {}) };
-        let empUpdated = false;
+      for (const h of holidays) {
+        if (h.day < 1 || h.day > daysInMonth) continue;
+        let eventFilledCount = 0;
+        let eventSkippedCount = 0;
 
-        for (const h of holidays) {
-          if (h.day < 1 || h.day > daysInMonth) continue;
+        for (const emp of employees) {
+          if (!doesHolidayApplyToEmployee(h, emp)) continue;
+
+          const existingSheet = currentMonthSheets[emp.id];
+          const entries: Record<number, DailyAttendanceEntry> = { ...(existingSheet?.entries || {}) };
           const existingEntry = entries[h.day];
           const hasPunches = Boolean(
             existingEntry?.amIn?.trim() ||
@@ -1574,26 +1606,44 @@ export default function App() {
               rawRemark: h.label,
               excuseType: 'holiday',
             };
-            empUpdated = true;
+            currentMonthSheets[emp.id] = {
+              ...(existingSheet || {}),
+              employeeId: emp.id,
+              month: targetMonth,
+              year: targetYear,
+              entries,
+              reasonOverride: existingSheet?.reasonOverride || 'NONE',
+              divisionAction: existingSheet?.divisionAction || 'n/a',
+              sourceFileName: existingSheet?.sourceFileName,
+              sourceFileDataUrl: existingSheet?.sourceFileDataUrl,
+              importedAt: existingSheet?.importedAt || new Date().toISOString(),
+            };
+            eventFilledCount += 1;
             totalDaysUpdated += 1;
+          } else {
+            eventSkippedCount += 1;
+            totalSkippedEntries += 1;
           }
         }
 
-        if (empUpdated) {
-          currentMonthSheets[emp.id] = {
-            employeeId: emp.id,
-            month: targetMonth,
-            year: targetYear,
-            entries,
-            reasonOverride: existingSheet?.reasonOverride || 'NONE',
-            divisionAction: existingSheet?.divisionAction || 'n/a',
-            sourceFileName: existingSheet?.sourceFileName,
-            sourceFileDataUrl: existingSheet?.sourceFileDataUrl,
-            importedAt: existingSheet?.importedAt || new Date().toISOString(),
-          };
-          totalEmployeesUpdated += 1;
+        eventBreakdown.push(
+          `${MONTH_NAMES[targetMonth - 1].slice(0, 3)} ${h.day} ${h.label} (${getHolidayTargetGroupLabel(h.appliesTo)}: ${eventFilledCount} filled${eventSkippedCount > 0 ? `, ${eventSkippedCount} preserved` : ''})`
+        );
+      }
+
+      // Count unique employees touched during this apply
+      const touchedIds = new Set<string>();
+      for (const h of holidays) {
+        for (const emp of employees) {
+          if (!doesHolidayApplyToEmployee(h, emp)) continue;
+          const prevSheet = sheetsByMonthRef.current[targetMonthKey]?.[emp.id];
+          const nextSheet = currentMonthSheets[emp.id];
+          if (prevSheet?.entries?.[h.day] !== nextSheet?.entries?.[h.day]) {
+            touchedIds.add(emp.id);
+          }
         }
       }
+      totalEmployeesUpdated = touchedIds.size;
 
       if (totalEmployeesUpdated > 0) {
         const nextSheetsByMonth = {
@@ -1610,9 +1660,26 @@ export default function App() {
         }
       }
 
+      const appliedLog: EventHistoryLogEntry = {
+        id: `ev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        timestamp: new Date().toISOString(),
+        action: 'applied',
+        periodMonth: targetMonth,
+        periodYear: targetYear,
+        summary: `Applied ${holidays.length} event${holidays.length === 1 ? '' : 's'} to Dashboard (${MONTH_NAMES[targetMonth - 1]} ${targetYear})`,
+        details: eventBreakdown.join(' · '),
+        affectedEmployees: totalEmployeesUpdated,
+        affectedDays: totalDaysUpdated,
+      };
+      setSettings((prev) => ({
+        ...prev,
+        eventHistoryLog: [appliedLog, ...(prev.eventHistoryLog || [])].slice(0, 250),
+      }));
+
       return {
         updatedEmployeesCount: totalEmployeesUpdated,
         updatedDaysCount: totalDaysUpdated,
+        skippedEntriesCount: totalSkippedEntries,
       };
     },
     [employees, authAuthenticated]
@@ -2379,6 +2446,9 @@ export default function App() {
                 historyItems={historyItems}
                 otherPeriodsWithDtrs={otherPeriodsWithDtrs}
                 onRestoreSnapshot={handleRestoreSnapshot}
+                onOpenRulesAndHolidays={handleOpenRulesAndHolidays}
+                onOpenEventHistory={() => setEventHistoryModalOpen(true)}
+                eventHistoryCount={settings.eventHistoryLog?.length || 0}
                 onToast={showToast}
               />
             )}
@@ -2553,6 +2623,8 @@ export default function App() {
                 settings={settings}
                 month={month}
                 year={year}
+                initialTab={settingsInitialTab}
+                initialTabNonce={settingsTabNonce}
                 adminUsername={adminUsername}
                 adminConfiguredViaEnv={adminConfiguredViaEnv}
                 hasSecurityQuestions={hasSecurityQuestions}
@@ -2577,6 +2649,8 @@ export default function App() {
                   setMonth(m);
                   setYear(y);
                 }}
+                onOpenEventHistory={() => setEventHistoryModalOpen(true)}
+                eventHistoryCount={settings.eventHistoryLog?.length || 0}
                 onApplyHolidayRulesToDashboard={handleApplyHolidayRulesToDashboard}
               />
             )}
@@ -2695,6 +2769,14 @@ export default function App() {
           setDesktopUpdateFeedback(null);
           setActiveReleaseNote(null);
         }}
+      />
+
+      <EventHistoryModal
+        open={eventHistoryModalOpen}
+        entries={settings.eventHistoryLog || []}
+        onClose={() => setEventHistoryModalOpen(false)}
+        onClearLog={handleClearEventHistory}
+        onOpenRulesAndHolidays={handleOpenRulesAndHolidays}
       />
 
       {toastBanner}

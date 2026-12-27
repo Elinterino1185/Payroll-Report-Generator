@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowRight,
   ArrowUpRight,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
   Download,
@@ -92,6 +93,9 @@ interface DashboardViewProps {
     destination: DtrAppSection,
     saveCurrentFirst: boolean
   ) => void;
+  onOpenRulesAndHolidays?: () => void;
+  onOpenEventHistory?: () => void;
+  eventHistoryCount?: number;
   onToast?: (msg: string) => void;
 }
 
@@ -121,6 +125,9 @@ export function DashboardView({
   historyItems = [],
   otherPeriodsWithDtrs = [],
   onRestoreSnapshot,
+  onOpenRulesAndHolidays,
+  onOpenEventHistory,
+  eventHistoryCount = 0,
   onToast,
 }: DashboardViewProps) {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(
@@ -763,6 +770,56 @@ export function DashboardView({
           </div>
         </div>
       </div>
+
+      {/* Rules, Holidays & Event History Bar */}
+      {(onOpenRulesAndHolidays || onOpenEventHistory) && (() => {
+        const currentMonthKey = `${year}-${String(month).padStart(2, '0')}`;
+        const scheduledEvents = settings.holidaysByMonth?.[currentMonthKey] || [];
+        return (
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-3 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--app-surface-muted)] text-teal-700 dark:text-[#7fd4b8]">
+                <CalendarDays className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--app-ink)]">
+                  Rules &amp; Holidays — {MONTH_NAMES[month - 1]} {year}
+                </div>
+                <div className="truncate text-[11px] text-[var(--app-ink-muted)]">
+                  {scheduledEvents.length === 0
+                    ? 'No holidays or suspensions scheduled for this period yet.'
+                    : `${scheduledEvents.length} event${scheduledEvents.length === 1 ? '' : 's'} scheduled: ${scheduledEvents
+                        .slice(0, 3)
+                        .map((e) => `${MONTH_NAMES[month - 1].slice(0, 3)} ${e.day} (${e.label})`)
+                        .join(', ')}${scheduledEvents.length > 3 ? ` +${scheduledEvents.length - 3} more` : ''}`}
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onOpenEventHistory && (
+                <button
+                  type="button"
+                  onClick={onOpenEventHistory}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--app-ink)] transition-colors hover:border-teal-600/50 hover:text-teal-800 dark:hover:text-[#7fd4b8] whitespace-nowrap"
+                >
+                  <History className="h-3.5 w-3.5 text-[var(--app-ink-muted)]" />
+                  Event History{eventHistoryCount > 0 ? ` (${eventHistoryCount})` : ''}
+                </button>
+              )}
+              {onOpenRulesAndHolidays && (
+                <button
+                  type="button"
+                  onClick={onOpenRulesAndHolidays}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-teal-700/35 bg-teal-50/80 px-3.5 py-1.5 text-xs font-semibold text-teal-900 transition-colors hover:border-teal-700/60 hover:bg-teal-100/80 dark:border-teal-500/40 dark:bg-[#193028] dark:text-[#b7e8d6] dark:hover:bg-[#203c32] whitespace-nowrap"
+                >
+                  <CalendarDays className="h-3.5 w-3.5" />
+                  Rules &amp; Holidays
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {importedCount === 0 && otherPeriodsWithDtrs.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-3 text-xs text-teal-900 dark:border-teal-800 dark:bg-[#193028] dark:text-[#b7e8d6]">

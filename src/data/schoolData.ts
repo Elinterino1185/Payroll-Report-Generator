@@ -47,6 +47,7 @@ export const DEFAULT_SCHOOL_SETTINGS: SchoolSettings = {
   psdsTitle: '',
   psdsDistrict: '',
   holidaysByMonth: {},
+  eventHistoryLog: [],
 };
 
 // Sample roster modeled strictly on the workbook structure (replace anytime by uploading your real DataSet Excel file)

@@ -4,6 +4,8 @@ import {
   DailyAttendanceEntry,
   Department,
   EmployeeMonthlySheet,
+  HolidayEntry,
+  HolidayTargetGroup,
   PayrollGroup,
   ScheduleType,
   SchoolEmployee,
@@ -13,7 +15,33 @@ import {
 import {
   getWellnessLeaveWarnings,
   matchCscLeaveByRemark,
+  resolvePersonnelCategory,
 } from './cscLeaveRules';
+
+export const HOLIDAY_TARGET_GROUP_LABELS: Record<HolidayTargetGroup, string> = {
+  all: 'All Employees',
+  teachers: 'All Teachers Only',
+  non_teaching: 'All Non-Teaching Personnel',
+  jhs: 'JHS Personnel Only',
+  shs: 'SHS Personnel Only',
+};
+
+export function getHolidayTargetGroupLabel(group?: HolidayTargetGroup): string {
+  return HOLIDAY_TARGET_GROUP_LABELS[group || 'all'] || 'All Employees';
+}
+
+export function doesHolidayApplyToEmployee(
+  holiday: HolidayEntry,
+  employee: SchoolEmployee
+): boolean {
+  const target = holiday.appliesTo || 'all';
+  if (target === 'all') return true;
+  if (target === 'teachers') return resolvePersonnelCategory(employee) === 'teaching';
+  if (target === 'non_teaching') return resolvePersonnelCategory(employee) === 'non_teaching';
+  if (target === 'jhs') return resolvePayrollGroup(employee) === 'JHS';
+  if (target === 'shs') return resolvePayrollGroup(employee) === 'SHS';
+  return true;
+}
 
 export const FLEX_DEFAULTS = {
   flexStart: '07:00',
@@ -918,7 +946,9 @@ export function computeEmployeeAttendance(
   const monthKey = getMonthKey(year, month);
   const holidayMap = new Map<number, string>();
   (settings.holidaysByMonth[monthKey] || []).forEach((h) => {
-    holidayMap.set(h.day, h.label);
+    if (doesHolidayApplyToEmployee(h, employee)) {
+      holidayMap.set(h.day, h.label);
+    }
   });
 
   const entriesMap = sheet?.entries || {};

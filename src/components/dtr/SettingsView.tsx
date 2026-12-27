@@ -10,6 +10,7 @@ import {
   EyeOff,
   FileSignature,
   HelpCircle,
+  History,
   ImagePlus,
   Laptop,
   Loader2,
@@ -27,9 +28,19 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { SchoolSettings } from '../../types/dtr';
+import {
+  EventHistoryLogEntry,
+  HolidayEntry,
+  HolidayTargetGroup,
+  SchoolSettings,
+} from '../../types/dtr';
 import { DEFAULT_SCHOOL_SETTINGS } from '../../data/schoolData';
-import { getMonthKey, MONTH_NAMES } from '../../utils/dtrEngine';
+import {
+  getHolidayTargetGroupLabel,
+  getMonthKey,
+  HOLIDAY_TARGET_GROUP_LABELS,
+  MONTH_NAMES,
+} from '../../utils/dtrEngine';
 import {
   changeAdminPassword,
   SECURITY_QUESTION_PRESETS,
@@ -40,7 +51,27 @@ import { APP_VERSION, ConnectionMode } from '../../hooks/useStandaloneApp';
 import { formatDbSize, SqliteDbStats } from '../../utils/sqliteClient';
 import { APP_THEMES, AppThemeId } from '../../utils/themes';
 
-type SettingsTab = 'profile' | 'appearance' | 'rules' | 'signatories' | 'security' | 'advanced';
+export type SettingsTab = 'profile' | 'appearance' | 'rules' | 'signatories' | 'security' | 'advanced';
+
+const HOLIDAY_GROUP_OPTIONS: { value: HolidayTargetGroup; label: string }[] = [
+  { value: 'all', label: HOLIDAY_TARGET_GROUP_LABELS.all },
+  { value: 'teachers', label: HOLIDAY_TARGET_GROUP_LABELS.teachers },
+  { value: 'non_teaching', label: HOLIDAY_TARGET_GROUP_LABELS.non_teaching },
+  { value: 'jhs', label: HOLIDAY_TARGET_GROUP_LABELS.jhs },
+  { value: 'shs', label: HOLIDAY_TARGET_GROUP_LABELS.shs },
+];
+
+const MAX_EVENT_HISTORY_ITEMS = 250;
+
+function makeEventHistoryEntry(
+  partial: Omit<EventHistoryLogEntry, 'id' | 'timestamp'>
+): EventHistoryLogEntry {
+  return {
+    ...partial,
+    id: `ev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    timestamp: new Date().toISOString(),
+  };
+}
 
 const SETTINGS_TABS: { id: SettingsTab; label: string; icon: typeof Building2 }[] = [
   { id: 'profile', label: 'School Profile', icon: Building2 },
@@ -55,6 +86,8 @@ interface SettingsViewProps {
   settings: SchoolSettings;
   month: number;
   year: number;
+  initialTab?: SettingsTab;
+  initialTabNonce?: number;
   adminUsername?: string;
   adminConfiguredViaEnv?: boolean;
   hasSecurityQuestions?: boolean;
@@ -76,18 +109,25 @@ interface SettingsViewProps {
   onUpdateSettings: (updater: (prev: SchoolSettings) => SchoolSettings) => void;
   onSecurityQuestionsSaved?: () => void;
   onChangeMonthYear?: (month: number, year: number) => void;
+  onOpenEventHistory?: () => void;
+  eventHistoryCount?: number;
   onApplyHolidayRulesToDashboard?: (params: {
-    targetGroup: 'all' | 'teachers' | 'non_teaching';
     month: number;
     year: number;
-    holidays: { day: number; label: string }[];
-  }) => { updatedEmployeesCount: number; updatedDaysCount: number };
+    holidays: HolidayEntry[];
+  }) => {
+    updatedEmployeesCount: number;
+    updatedDaysCount: number;
+    skippedEntriesCount: number;
+  };
 }
 
 export function SettingsView({
   settings,
   month,
   year,
+  initialTab,
+  initialTabNonce,
   adminUsername = 'admin',
   adminConfiguredViaEnv = false,
   hasSecurityQuestions = false,
@@ -109,9 +149,11 @@ export function SettingsView({
   onUpdateSettings,
   onSecurityQuestionsSaved,
   onChangeMonthYear,
+  onOpenEventHistory,
+  eventHistoryCount,
   onApplyHolidayRulesToDashboard,
 }: SettingsViewProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || 'profile');
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [logoBusy, setLogoBusy] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
@@ -405,57 +447,163 @@ export function SettingsView({
   const [plotYear, setPlotYear] = useState<number>(year);
   const [newHolidayDay, setNewHolidayDay] = useState(1);
   const [newHolidayLabel, setNewHolidayLabel] = useState('');
+  const [newHolidayTargetGroup, setNewHolidayTargetGroup] = useState<HolidayTargetGroup>('all');
   const [plotNotice, setPlotNotice] = useState<{ type: 'ok' | 'warn'; text: string } | null>(null);
-
-  const [applyTargetGroup, setApplyTargetGroup] = useState<'all' | 'teachers' | 'non_teaching'>('all');
   const [applyNotice, setApplyNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+      if (initialTab === 'rules') {
+        setPlotMonth(month);
+        setPlotYear(year);
+        setPlotNotice(null);
+        setApplyNotice(null);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTab, initialTabNonce]);
 
   const plotMonthKey = getMonthKey(plotYear, plotMonth);
   const plotHolidays = settings.holidaysByMonth[plotMonthKey] || [];
+  const totalEventLogCount = eventHistoryCount ?? (settings.eventHistoryLog?.length || 0);
+
+  const eventCountsByGroup = plotHolidays.reduce<Record<HolidayTargetGroup, number>>(
+    (acc, h) => {
+      const grp = h.appliesTo || 'all';
+      acc[grp] = (acc[grp] || 0) + 1;
+      return acc;
+    },
+    { all: 0, teachers: 0, non_teaching: 0, jhs: 0, shs: 0 }
+  );
 
   const handleAddHoliday = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newHolidayLabel.trim()) return;
+    const label = newHolidayLabel.trim();
+    if (!label) return;
+    const clampedDay = Math.max(1, Math.min(31, Math.round(newHolidayDay) || 1));
+    const targetGroup = newHolidayTargetGroup;
+
     onUpdateSettings((prev) => {
       const existing = prev.holidaysByMonth[plotMonthKey] || [];
+      const isUpdatingSameSlot = existing.some(
+        (h) => h.day === clampedDay && (h.appliesTo || 'all') === targetGroup
+      );
       const next = [
-        ...existing.filter((h) => h.day !== newHolidayDay),
-        { day: newHolidayDay, label: newHolidayLabel.trim() },
-      ].sort((a, b) => a.day - b.day);
+        ...existing.filter(
+          (h) => !(h.day === clampedDay && (h.appliesTo || 'all') === targetGroup)
+        ),
+        { day: clampedDay, label, appliesTo: targetGroup },
+      ].sort((a, b) => a.day - b.day || (a.appliesTo || 'all').localeCompare(b.appliesTo || 'all'));
+
+      const logItem = makeEventHistoryEntry({
+        action: isUpdatingSameSlot ? 'updated' : 'added',
+        periodMonth: plotMonth,
+        periodYear: plotYear,
+        summary: `${isUpdatingSameSlot ? 'Updated' : 'Added'} ${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${clampedDay}: ${label}`,
+        details: `Assigned to ${getHolidayTargetGroupLabel(targetGroup)} for ${MONTH_NAMES[plotMonth - 1]} ${plotYear}.`,
+        targetGroup,
+      });
+
       return {
         ...prev,
         holidaysByMonth: {
           ...prev.holidaysByMonth,
           [plotMonthKey]: next,
         },
+        eventHistoryLog: [logItem, ...(prev.eventHistoryLog || [])].slice(
+          0,
+          MAX_EVENT_HISTORY_ITEMS
+        ),
       };
     });
     setNewHolidayLabel('');
-    setPlotNotice(null);
+    setPlotNotice({
+      type: 'ok',
+      text: `Added "${label}" on ${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${clampedDay}, ${plotYear} (${getHolidayTargetGroupLabel(targetGroup)}). Click Apply Events to Dashboard to load it into blank DTR dates.`,
+    });
   };
 
-  const handleRemoveHoliday = (day: number) => {
-    onUpdateSettings((prev) => ({
-      ...prev,
-      holidaysByMonth: {
-        ...prev.holidaysByMonth,
-        [plotMonthKey]: (prev.holidaysByMonth[plotMonthKey] || []).filter(
-          (h) => h.day !== day
+  const handleUpdateHolidayGroup = (target: HolidayEntry, nextGroup: HolidayTargetGroup) => {
+    const oldGroup = target.appliesTo || 'all';
+    if (oldGroup === nextGroup) return;
+
+    onUpdateSettings((prev) => {
+      const existing = prev.holidaysByMonth[plotMonthKey] || [];
+      const updated = existing
+        .filter((h) => !(h.day === target.day && (h.appliesTo || 'all') === nextGroup))
+        .map((h) =>
+          h.day === target.day && (h.appliesTo || 'all') === oldGroup
+            ? { ...h, appliesTo: nextGroup }
+            : h
+        )
+        .sort((a, b) => a.day - b.day || (a.appliesTo || 'all').localeCompare(b.appliesTo || 'all'));
+
+      const logItem = makeEventHistoryEntry({
+        action: 'updated',
+        periodMonth: plotMonth,
+        periodYear: plotYear,
+        summary: `Changed group for ${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${target.day}: ${target.label}`,
+        details: `Changed from ${getHolidayTargetGroupLabel(oldGroup)} to ${getHolidayTargetGroupLabel(nextGroup)}.`,
+        targetGroup: nextGroup,
+      });
+
+      return {
+        ...prev,
+        holidaysByMonth: {
+          ...prev.holidaysByMonth,
+          [plotMonthKey]: updated,
+        },
+        eventHistoryLog: [logItem, ...(prev.eventHistoryLog || [])].slice(
+          0,
+          MAX_EVENT_HISTORY_ITEMS
         ),
-      },
-    }));
+      };
+    });
+    setPlotNotice({
+      type: 'ok',
+      text: `Updated "${target.label}" (${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${target.day}) to apply to ${getHolidayTargetGroupLabel(nextGroup)}.`,
+    });
+  };
+
+  const handleRemoveHoliday = (target: HolidayEntry) => {
+    const targetGroup = target.appliesTo || 'all';
+    onUpdateSettings((prev) => {
+      const logItem = makeEventHistoryEntry({
+        action: 'removed',
+        periodMonth: plotMonth,
+        periodYear: plotYear,
+        summary: `Removed ${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${target.day}: ${target.label}`,
+        details: `Removed event previously assigned to ${getHolidayTargetGroupLabel(targetGroup)}. Existing DTR worksheet entries were not deleted.`,
+        targetGroup,
+      });
+
+      return {
+        ...prev,
+        holidaysByMonth: {
+          ...prev.holidaysByMonth,
+          [plotMonthKey]: (prev.holidaysByMonth[plotMonthKey] || []).filter(
+            (h) => !(h.day === target.day && (h.appliesTo || 'all') === targetGroup)
+          ),
+        },
+        eventHistoryLog: [logItem, ...(prev.eventHistoryLog || [])].slice(
+          0,
+          MAX_EVENT_HISTORY_ITEMS
+        ),
+      };
+    });
     setPlotNotice(null);
   };
 
   const handleAutoFillNationalHolidays = () => {
-    const nationalHolidays: { day: number; label: string }[] = [];
-    if (plotMonth === 1) nationalHolidays.push({ day: 1, label: "New Year's Day" });
-    if (plotMonth === 2) nationalHolidays.push({ day: 25, label: "EDSA People Power Revolution Anniversary" });
-    if (plotMonth === 4) nationalHolidays.push({ day: 9, label: "Araw ng Kagitingan" });
-    if (plotMonth === 5) nationalHolidays.push({ day: 1, label: "Labor Day" });
-    if (plotMonth === 6) nationalHolidays.push({ day: 12, label: "Independence Day" });
+    const nationalHolidays: HolidayEntry[] = [];
+    if (plotMonth === 1) nationalHolidays.push({ day: 1, label: "New Year's Day", appliesTo: 'all' });
+    if (plotMonth === 2) nationalHolidays.push({ day: 25, label: "EDSA People Power Revolution Anniversary", appliesTo: 'all' });
+    if (plotMonth === 4) nationalHolidays.push({ day: 9, label: "Araw ng Kagitingan", appliesTo: 'all' });
+    if (plotMonth === 5) nationalHolidays.push({ day: 1, label: "Labor Day", appliesTo: 'all' });
+    if (plotMonth === 6) nationalHolidays.push({ day: 12, label: "Independence Day", appliesTo: 'all' });
     if (plotMonth === 8) {
-      nationalHolidays.push({ day: 21, label: "Ninoy Aquino Day" });
+      nationalHolidays.push({ day: 21, label: "Ninoy Aquino Day", appliesTo: 'all' });
       const daysInAug = 31;
       let lastMonday = 28;
       for (let d = daysInAug; d >= 22; d--) {
@@ -464,16 +612,16 @@ export function SettingsView({
           break;
         }
       }
-      nationalHolidays.push({ day: lastMonday, label: "National Heroes Day" });
+      nationalHolidays.push({ day: lastMonday, label: "National Heroes Day", appliesTo: 'all' });
     }
     if (plotMonth === 11) {
-      nationalHolidays.push({ day: 1, label: "All Saints' Day" });
-      nationalHolidays.push({ day: 2, label: "All Souls' Day" });
-      nationalHolidays.push({ day: 30, label: "Bonifacio Day" });
+      nationalHolidays.push({ day: 1, label: "All Saints' Day", appliesTo: 'all' });
+      nationalHolidays.push({ day: 2, label: "All Souls' Day", appliesTo: 'all' });
+      nationalHolidays.push({ day: 30, label: "Bonifacio Day", appliesTo: 'all' });
     }
     if (plotMonth === 12) {
-      nationalHolidays.push({ day: 25, label: "Christmas Day" });
-      nationalHolidays.push({ day: 30, label: "Rizal Day" });
+      nationalHolidays.push({ day: 25, label: "Christmas Day", appliesTo: 'all' });
+      nationalHolidays.push({ day: 30, label: "Rizal Day", appliesTo: 'all' });
     }
 
     if (nationalHolidays.length === 0) {
@@ -483,31 +631,48 @@ export function SettingsView({
 
     onUpdateSettings((prev) => {
       const existing = prev.holidaysByMonth[plotMonthKey] || [];
-      const mergedMap = new Map<number, string>();
-      existing.forEach((h) => mergedMap.set(h.day, h.label));
-      nationalHolidays.forEach((h) => mergedMap.set(h.day, h.label));
-      const next = Array.from(mergedMap.entries())
-        .map(([day, label]) => ({ day, label }))
-        .sort((a, b) => a.day - b.day);
+      const mergedMap = new Map<string, HolidayEntry>();
+      existing.forEach((h) => {
+        const grp = h.appliesTo || 'all';
+        mergedMap.set(`${h.day}::${grp}`, { ...h, appliesTo: grp });
+      });
+      nationalHolidays.forEach((h) => {
+        const grp = h.appliesTo || 'all';
+        if (!mergedMap.has(`${h.day}::${grp}`)) {
+          mergedMap.set(`${h.day}::${grp}`, h);
+        }
+      });
+      const next = Array.from(mergedMap.values()).sort(
+        (a, b) => a.day - b.day || (a.appliesTo || 'all').localeCompare(b.appliesTo || 'all')
+      );
+
+      const logItem = makeEventHistoryEntry({
+        action: 'auto_filled',
+        periodMonth: plotMonth,
+        periodYear: plotYear,
+        summary: `Auto-filled ${nationalHolidays.length} national holiday(s) for ${MONTH_NAMES[plotMonth - 1]} ${plotYear}`,
+        details: nationalHolidays
+          .map((h) => `${MONTH_NAMES[plotMonth - 1].slice(0, 3)} ${h.day}: ${h.label}`)
+          .join(' · '),
+        targetGroup: 'all',
+      });
+
       return {
         ...prev,
         holidaysByMonth: {
           ...prev.holidaysByMonth,
           [plotMonthKey]: next,
         },
+        eventHistoryLog: [logItem, ...(prev.eventHistoryLog || [])].slice(
+          0,
+          MAX_EVENT_HISTORY_ITEMS
+        ),
       };
     });
     setPlotNotice({ type: 'ok', text: `Successfully auto-filled national holidays for ${MONTH_NAMES[plotMonth - 1]} ${plotYear}!` });
   };
 
   const handleApplyRulesToDashboard = () => {
-    const groupLabel =
-      applyTargetGroup === 'teachers'
-        ? 'All Teachers Only'
-        : applyTargetGroup === 'non_teaching'
-        ? 'All Non-Teaching Personnel'
-        : 'All Employees';
-
     if (plotHolidays.length === 0) {
       setApplyNotice(
         `No holidays or suspensions are listed for ${MONTH_NAMES[plotMonth - 1]} ${plotYear}. Please add days or click Auto-Fill National Holidays first.`
@@ -517,7 +682,6 @@ export function SettingsView({
 
     if (onApplyHolidayRulesToDashboard) {
       const res = onApplyHolidayRulesToDashboard({
-        targetGroup: applyTargetGroup,
         month: plotMonth,
         year: plotYear,
         holidays: plotHolidays,
@@ -525,16 +689,16 @@ export function SettingsView({
 
       if (res.updatedDaysCount > 0) {
         setApplyNotice(
-          `Successfully applied to Dashboard! Automatically loaded holidays/suspensions into ${res.updatedDaysCount} blank date(s) across ${res.updatedEmployeesCount} employee DTR(s) for ${groupLabel} (${MONTH_NAMES[plotMonth - 1]} ${plotYear}). Existing punches, leaves, and entries were preserved and not overridden.`
+          `Successfully applied ${plotHolidays.length} event(s) to their selected groups! Loaded into ${res.updatedDaysCount} blank date(s) across ${res.updatedEmployeesCount} employee DTR(s) for ${MONTH_NAMES[plotMonth - 1]} ${plotYear}.${res.skippedEntriesCount > 0 ? ` ${res.skippedEntriesCount} existing entry/punch date(s) were preserved and not overridden.` : ''}`
         );
       } else {
         setApplyNotice(
-          `Rules checked for ${groupLabel} (${MONTH_NAMES[plotMonth - 1]} ${plotYear}). No blank dates needed filling because all holiday dates already had existing entries or punches.`
+          `Checked ${plotHolidays.length} event(s) for ${MONTH_NAMES[plotMonth - 1]} ${plotYear}. No blank dates needed filling because all matching target dates already had existing entries or punches.`
         );
       }
     } else {
       setApplyNotice(
-        `Rules & Holidays successfully applied to ${groupLabel} for ${MONTH_NAMES[plotMonth - 1]} ${plotYear} in the Dashboard!`
+        `Events successfully applied to their selected groups for ${MONTH_NAMES[plotMonth - 1]} ${plotYear} in the Dashboard!`
       );
     }
 
@@ -1294,11 +1458,11 @@ export function SettingsView({
               Holidays &amp; Suspensions Scheduler
             </h2>
             <p className="mt-0.5 text-xs text-[var(--app-ink-secondary)]">
-              Select plotting month &amp; year, auto-fill national holidays, or add custom suspension days.
+              Select plotting month &amp; year, auto-fill national holidays, or add custom events and assign who each event applies to.
             </p>
           </div>
-          {/* Month & Year Selectors */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Month & Year Selectors + Event History */}
+          <div className="flex flex-wrap items-end gap-2">
             <div>
               <label className="block text-[10px] font-medium text-[var(--app-ink-muted)]">Month</label>
               <select
@@ -1306,6 +1470,7 @@ export function SettingsView({
                 onChange={(e) => {
                   setPlotMonth(Number(e.target.value));
                   setPlotNotice(null);
+                  setApplyNotice(null);
                 }}
                 className="mt-0.5 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1.5 text-xs font-medium text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
               >
@@ -1326,6 +1491,7 @@ export function SettingsView({
                 onChange={(e) => {
                   setPlotYear(Number(e.target.value) || 2026);
                   setPlotNotice(null);
+                  setApplyNotice(null);
                 }}
                 className="mt-0.5 w-20 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1.5 font-mono text-xs font-medium text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none"
               />
@@ -1333,10 +1499,20 @@ export function SettingsView({
             <button
               type="button"
               onClick={handleAutoFillNationalHolidays}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-teal-600/40 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 dark:bg-[#193028] dark:text-[#7fd4b8] dark:border-teal-700 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-md border border-teal-600/40 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 dark:bg-[#193028] dark:text-[#7fd4b8] dark:border-teal-700 whitespace-nowrap"
             >
               Auto-Fill National Holidays
             </button>
+            {onOpenEventHistory && (
+              <button
+                type="button"
+                onClick={onOpenEventHistory}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--app-ink)] hover:border-teal-600/50 hover:text-teal-800 dark:hover:text-[#7fd4b8] whitespace-nowrap"
+              >
+                <History className="h-3.5 w-3.5 text-[var(--app-ink-muted)]" />
+                Event History{totalEventLogCount > 0 ? ` (${totalEventLogCount})` : ''}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1353,8 +1529,8 @@ export function SettingsView({
           </div>
         )}
 
-        <form onSubmit={handleAddHoliday} className="flex flex-wrap items-end gap-3 pt-2">
-          <div>
+        <form onSubmit={handleAddHoliday} className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-12 sm:items-end">
+          <div className="sm:col-span-2">
             <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Day of Month</label>
             <input
               type="number"
@@ -1362,88 +1538,138 @@ export function SettingsView({
               max={31}
               value={newHolidayDay}
               onChange={(e) => setNewHolidayDay(Number(e.target.value))}
-              className="mt-1 w-24 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 font-mono text-sm text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 font-mono text-sm text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
-          <div className="flex-1 min-w-[200px]">
-            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Holiday / Reason ({MONTH_NAMES[plotMonth - 1]} {plotYear})</label>
+          <div className="sm:col-span-5">
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">
+              Holiday / Reason ({MONTH_NAMES[plotMonth - 1]} {plotYear})
+            </label>
             <input
               type="text"
               value={newHolidayLabel}
               onChange={(e) => setNewHolidayLabel(e.target.value)}
-              placeholder="e.g., Special Non-Working Day, Typhoon Suspension"
+              placeholder="e.g., Special Non-Working Day, Typhoon Suspension, INSET"
               className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-sm text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
-          <button
-            type="submit"
-            className="inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-800 whitespace-nowrap"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Day
-          </button>
+          <div className="sm:col-span-3">
+            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Applies To</label>
+            <select
+              value={newHolidayTargetGroup}
+              onChange={(e) => setNewHolidayTargetGroup(e.target.value as HolidayTargetGroup)}
+              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2.5 py-2 text-xs font-medium text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+            >
+              {HOLIDAY_GROUP_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Event
+            </button>
+          </div>
         </form>
 
         <div className="divide-y divide-[var(--app-border)]/70 border-t border-[var(--app-border)] pt-2">
           {plotHolidays.length === 0 ? (
             <div className="py-4 text-xs text-[var(--app-ink-muted)]">
-              No holidays or suspensions added for {MONTH_NAMES[plotMonth - 1]} {plotYear}. Click Auto-Fill National Holidays or add custom days above.
+              No holidays or suspensions added for {MONTH_NAMES[plotMonth - 1]} {plotYear}. Click Auto-Fill National Holidays or add custom events above.
             </div>
           ) : (
-            plotHolidays.map((h) => (
-              <div key={h.day} className="flex items-center justify-between py-2.5 text-xs">
-                <div>
-                  <span className="font-mono font-semibold text-[var(--app-ink)]">
-                    {MONTH_NAMES[plotMonth - 1].slice(0, 3)} {h.day}, {plotYear}
-                  </span>
-                  <span className="mx-2 text-[var(--app-ink-muted)]">·</span>
-                  <span className="text-[var(--app-ink-secondary)]">{h.label}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveHoliday(h.day)}
-                  className="rounded p-1 text-[var(--app-ink-muted)] hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/45 dark:hover:text-rose-200"
+            plotHolidays.map((h) => {
+              const grp = h.appliesTo || 'all';
+              return (
+                <div
+                  key={`${h.day}::${grp}`}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))
+                  <div className="min-w-0 flex-1">
+                    <span className="font-mono font-semibold text-[var(--app-ink)]">
+                      {MONTH_NAMES[plotMonth - 1].slice(0, 3)} {h.day}, {plotYear}
+                    </span>
+                    <span className="mx-2 text-[var(--app-ink-muted)]">·</span>
+                    <span className="text-[var(--app-ink-secondary)]">{h.label}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <select
+                      value={grp}
+                      aria-label={`Applies to for ${h.label}`}
+                      onChange={(e) =>
+                        handleUpdateHolidayGroup(h, e.target.value as HolidayTargetGroup)
+                      }
+                      className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-1 text-[11px] font-medium text-[var(--app-ink)] focus:border-teal-600 focus:outline-none"
+                    >
+                      {HOLIDAY_GROUP_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveHoliday(h)}
+                      title="Remove event"
+                      className="rounded p-1 text-[var(--app-ink-muted)] hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/45 dark:hover:text-rose-200"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
       </div>
 
       {/* Apply Rules & Holidays to Dashboard */}
       <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5 space-y-4">
-        <div>
-          <h2 className="text-base font-semibold text-[var(--app-ink)]">
-            Apply Rules &amp; Holidays to Dashboard
-          </h2>
-          <p className="mt-0.5 text-xs text-[var(--app-ink-secondary)]">
-            Select employee group to automatically load holidays and suspensions into blank employee DTR dates for this period. Existing punches, leaves, and entries are never overridden.
-          </p>
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+          <div>
+            <h2 className="text-base font-semibold text-[var(--app-ink)]">
+              Apply Events to Dashboard
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--app-ink-secondary)]">
+              When clicked, each scheduled event above lands automatically into blank DTR dates for the exact group assigned to it. Existing punches, leaves, and entries are never overridden.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenEventHistory && (
+              <button
+                type="button"
+                onClick={onOpenEventHistory}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3.5 py-2 text-xs font-semibold text-[var(--app-ink)] hover:border-teal-600/50 whitespace-nowrap"
+              >
+                <History className="h-3.5 w-3.5 text-[var(--app-ink-muted)]" />
+                View History Log
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleApplyRulesToDashboard}
+              className="inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-5 py-2 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap shadow-xs"
+            >
+              Apply Rules in Dashboard
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex-1 min-w-[240px]">
-            <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Target Employee Group</label>
-            <select
-              value={applyTargetGroup}
-              onChange={(e) => setApplyTargetGroup(e.target.value as 'all' | 'teachers' | 'non_teaching')}
-              className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-2 text-xs font-medium text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none"
-            >
-              <option value="all">All Employees</option>
-              <option value="teachers">All Teachers Only</option>
-              <option value="non_teaching">All Non-Teaching Personnel</option>
-            </select>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleApplyRulesToDashboard}
-            className="inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-5 py-2 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap shadow-xs"
-          >
-            Apply Rules in Dashboard
-          </button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-[var(--app-border)]/80 bg-[var(--app-surface-muted)]/60 px-3.5 py-2.5 text-[11px] text-[var(--app-ink-secondary)]">
+          <span className="font-semibold text-[var(--app-ink)]">
+            {MONTH_NAMES[plotMonth - 1]} {plotYear}: {plotHolidays.length} event{plotHolidays.length === 1 ? '' : 's'}
+          </span>
+          {HOLIDAY_GROUP_OPTIONS.filter((opt) => eventCountsByGroup[opt.value] > 0).map((opt) => (
+            <span key={opt.value} className="font-mono tabular-nums">
+              {opt.label}: <strong className="text-[var(--app-ink)]">{eventCountsByGroup[opt.value]}</strong>
+            </span>
+          ))}
         </div>
 
         {applyNotice && (
