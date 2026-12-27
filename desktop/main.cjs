@@ -242,10 +242,40 @@ function ensureMainWindow() {
       };
     }
 
-    if (url.startsWith('https://') || url.startsWith('http://')) {
-      shell.openExternal(url);
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        shell.openExternal(url);
+      }
+    } catch {
+      // Ignore malformed URLs
     }
     return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    if (!targetUrl) {
+      event.preventDefault();
+      return;
+    }
+    if (isLockedState && targetUrl.startsWith('data:text/html;')) {
+      return;
+    }
+    try {
+      const parsed = new URL(targetUrl);
+      const isLocalBackend =
+        activePort &&
+        parsed.protocol === 'http:' &&
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
+        String(parsed.port) === String(activePort);
+      if (isLocalBackend) return;
+      event.preventDefault();
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        shell.openExternal(targetUrl);
+      }
+    } catch {
+      event.preventDefault();
+    }
   });
 
   return mainWindow;
@@ -582,6 +612,19 @@ async function runDesktopGoogleOAuth(options = {}) {
   if (createRes?.status !== 200 || !authUri || !sessionId) {
     const serverMsg = createRes?.json?.error?.message || 'Unable to start Google Sign-In.';
     return { ok: false, error: serverMsg };
+  }
+  try {
+    const parsedAuth = new URL(authUri);
+    const host = parsedAuth.hostname.toLowerCase();
+    const allowedHost =
+      host === 'accounts.google.com' ||
+      host === 'oauth2.googleapis.com' ||
+      host === authDomain.toLowerCase();
+    if (parsedAuth.protocol !== 'https:' || !allowedHost) {
+      return { ok: false, error: 'Received an unexpected sign-in redirect address.' };
+    }
+  } catch {
+    return { ok: false, error: 'Received an invalid sign-in redirect address.' };
   }
 
   const callbackUrl = await new Promise((resolve) => {

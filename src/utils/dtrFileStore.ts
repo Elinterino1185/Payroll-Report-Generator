@@ -38,13 +38,57 @@ export function buildDtrFileKey(monthKey: string, employeeId: string): string {
   return `${monthKey}::${employeeId}`;
 }
 
+const SAFE_DTR_SOURCE_DATA_URL_RE =
+  /^data:(application\/pdf|image\/(png|jpeg|webp));base64,[A-Za-z0-9+/=\s]+$/i;
+const MAX_DTR_SOURCE_DATA_URL_LEN = 35 * 1024 * 1024; // ~26 MB decoded cap
+
+export function isSafeDtrSourceDataUrl(value: string | undefined | null): value is string {
+  if (!value || typeof value !== 'string') return false;
+  if (value.length > MAX_DTR_SOURCE_DATA_URL_LEN) return false;
+  return SAFE_DTR_SOURCE_DATA_URL_RE.test(value.trim());
+}
+
+export function sanitizeDtrFileName(rawName: string | undefined, fallback = 'DTR.pdf'): string {
+  const clean = String(rawName || fallback)
+    .replace(/[\x00-\x1F\x7F/\\"]/g, '_')
+    .trim()
+    .slice(0, 160);
+  return clean || fallback;
+}
+
+export function openSafeDtrSourceFile(dataUrl: string | undefined | null): boolean {
+  if (!isSafeDtrSourceDataUrl(dataUrl)) return false;
+  const trimmed = dataUrl.trim();
+  const commaIdx = trimmed.indexOf(',');
+  if (commaIdx <= 0) return false;
+  const header = trimmed.slice(0, commaIdx);
+  const mimeMatch = header.match(/^data:(application\/pdf|image\/(?:png|jpeg|webp));base64$/i);
+  if (!mimeMatch) return false;
+  const mimeType = mimeMatch[1].toLowerCase();
+  const cleanBase64 = trimmed.slice(commaIdx + 1).replace(/\s+/g, '');
+  try {
+    const binary = atob(cleanBase64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: mimeType });
+    const blobUrl = URL.createObjectURL(blob);
+    window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function saveDtrSourceFile(
   monthKey: string,
   employeeId: string,
   fileName: string,
   dataUrl: string
 ): Promise<void> {
-  if (!monthKey || !employeeId || !dataUrl) return;
+  if (!monthKey || !employeeId || !isSafeDtrSourceDataUrl(dataUrl)) return;
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -53,7 +97,7 @@ export async function saveDtrSourceFile(
         key: buildDtrFileKey(monthKey, employeeId),
         monthKey,
         employeeId,
-        fileName: fileName || 'DTR.pdf',
+        fileName: sanitizeDtrFileName(fileName),
         dataUrl,
         updatedAt: new Date().toISOString(),
       };
@@ -77,7 +121,7 @@ export async function loadAllDtrSourceFiles(): Promise<StoredDtrSourceFile[]> {
       req.onerror = () => reject(req.error || new Error('Failed to read DTR files'));
     });
     db.close();
-    return rows;
+    return rows.filter((row) => isSafeDtrSourceDataUrl(row?.dataUrl));
   } catch {
     return [];
   }

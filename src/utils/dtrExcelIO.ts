@@ -48,6 +48,9 @@ export async function importDataSetFromExcel(
   startRowUsed: number;
   endRowUsed: number;
 }> {
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Excel DataSet file is too large (maximum 15 MB).');
+  }
   const buffer = await file.arrayBuffer();
   const wb = XLSX.read(buffer, { type: 'array', cellDates: false, raw: true });
 

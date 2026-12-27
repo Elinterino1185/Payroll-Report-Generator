@@ -10,9 +10,11 @@ import {
   FileUp,
   Loader2,
   Mail,
+  Pencil,
   RotateCcw,
   Trash2,
   Undo2,
+  X,
 } from 'lucide-react';
 import {
   ComputedDayResult,
@@ -25,6 +27,7 @@ import {
 } from '../../types/dtr';
 import { parseDtrFilesBatch } from '../../utils/dtrUpload';
 import { isSafeRasterLogoDataUrl, processEmployeePhotoFile } from '../../utils/logoImage';
+import { isSafeDtrSourceDataUrl, openSafeDtrSourceFile } from '../../utils/dtrFileStore';
 import {
   UploadModalSummary,
   UploadProgressModal,
@@ -170,11 +173,7 @@ export function EmployeeWorksheetView({
   onUpdateEmployeeCredits,
   onNavigate,
 }: EmployeeWorksheetViewProps) {
-  const [editingRemarkDay, setEditingRemarkDay] = useState<number | null>(null);
-  const [editingCell, setEditingCell] = useState<{
-    day: number;
-    field: 'amIn' | 'amOut' | 'pmIn' | 'pmOut';
-  } | null>(null);
+  const [editingRowDay, setEditingRowDay] = useState<number | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [importingFileName, setImportingFileName] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
@@ -190,6 +189,11 @@ export function EmployeeWorksheetView({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
+  const rowSnapshotRef = useRef<{
+    employeeId: string;
+    day: number;
+    entry: DailyAttendanceEntry;
+  } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
 
   const active =
@@ -229,6 +233,13 @@ export function EmployeeWorksheetView({
     };
   }, [openTypeMenu]);
 
+  // Reset row editing lock whenever employee or period changes
+  useEffect(() => {
+    setEditingRowDay(null);
+    setOpenTypeMenu(null);
+    rowSnapshotRef.current = null;
+  }, [active?.employee.id, month, year]);
+
   useEffect(() => {
     if (!active || !onUndo || undoCount <= 0) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -236,15 +247,50 @@ export function EmployeeWorksheetView({
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         e.preventDefault();
-        setEditingCell(null);
-        setEditingRemarkDay(null);
+        setEditingRowDay(null);
         setOpenTypeMenu(null);
+        rowSnapshotRef.current = null;
         onUndo(active.employee.id);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [active, onUndo, undoCount]);
+
+  const handleStartRowEdit = (d: ComputedDayResult) => {
+    if (!active || d.status === 'weekend') return;
+    rowSnapshotRef.current = {
+      employeeId: active.employee.id,
+      day: d.day,
+      entry: {
+        day: d.day,
+        amIn: d.entry.amIn || '',
+        amOut: d.entry.amOut || '',
+        pmIn: d.entry.pmIn || '',
+        pmOut: d.entry.pmOut || '',
+        rawRemark: d.entry.rawRemark || '',
+        excuseType: d.entry.excuseType || 'none',
+      },
+    };
+    setOpenTypeMenu(null);
+    setEditingRowDay(d.day);
+  };
+
+  const handleFinishRowEdit = () => {
+    rowSnapshotRef.current = null;
+    setOpenTypeMenu(null);
+    setEditingRowDay(null);
+  };
+
+  const handleCancelRowEdit = () => {
+    const snap = rowSnapshotRef.current;
+    if (snap && active && snap.employeeId === active.employee.id) {
+      onUpdateDayEntry(snap.employeeId, snap.day, snap.entry);
+    }
+    rowSnapshotRef.current = null;
+    setOpenTypeMenu(null);
+    setEditingRowDay(null);
+  };
 
   const handleDirectDtrUpload = async (file: File) => {
     if (!active) return;
@@ -305,8 +351,9 @@ export function EmployeeWorksheetView({
         }
       }
 
-      setEditingCell(null);
-      setEditingRemarkDay(null);
+      setEditingRowDay(null);
+      setOpenTypeMenu(null);
+      rowSnapshotRef.current = null;
       onApplyParsedDtr([
         {
           employeeId: active.employee.id,
@@ -359,8 +406,8 @@ export function EmployeeWorksheetView({
           (s) => s.employee.id === active.employee.id
         );
         const selectEmployeeById = (id: string) => {
-          setEditingRemarkDay(null);
-          setEditingCell(null);
+          setEditingRowDay(null);
+          rowSnapshotRef.current = null;
           setOpenTypeMenu(null);
           setImportError(null);
           onSelectEmployee(id);
@@ -639,10 +686,10 @@ export function EmployeeWorksheetView({
                   <span className="font-medium text-teal-800 dark:text-teal-300">
                     Actual DTR loaded: {active.sourceFileName}
                   </span>
-                  {active.sourceFileDataUrl && (
+                  {isSafeDtrSourceDataUrl(active.sourceFileDataUrl) && (
                     <button
                       type="button"
-                      onClick={() => window.open(active.sourceFileDataUrl, '_blank')}
+                      onClick={() => openSafeDtrSourceFile(active.sourceFileDataUrl)}
                       className="inline-flex items-center gap-1 rounded border border-teal-700/40 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-100 dark:bg-[#193028] dark:text-[#7fd4b8] dark:border-teal-700 whitespace-nowrap"
                     >
                       Open Actual DTR
@@ -735,8 +782,9 @@ export function EmployeeWorksheetView({
                   disabled={isImporting || undoCount === 0}
                   title="Undo last edit (Ctrl+Z)"
                   onClick={() => {
-                    setEditingCell(null);
-                    setEditingRemarkDay(null);
+                    setEditingRowDay(null);
+                    setOpenTypeMenu(null);
+                    rowSnapshotRef.current = null;
                     onUndo(active.employee.id);
                   }}
                   className="inline-flex items-center gap-1.5 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-xs font-medium text-[var(--app-ink-secondary)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
@@ -1105,7 +1153,7 @@ export function EmployeeWorksheetView({
                   Date
                 </th>
                 <th colSpan={4} className="border-r border-b border-[var(--app-border)] bg-amber-100/85 px-2 py-1 whitespace-nowrap dark:bg-amber-950/50 dark:text-amber-100">
-                  Actual DTR <span className="font-normal text-[10px] text-[var(--app-ink-secondary)]">(click any time to edit)</span>
+                  Actual DTR <span className="font-normal text-[10px] text-[var(--app-ink-secondary)]">(click Edit on a row to modify)</span>
                 </th>
                 <th rowSpan={2} className="border-r border-[var(--app-border)] bg-amber-100/85 px-2 py-2 whitespace-nowrap dark:bg-amber-950/50 dark:text-amber-100">
                   DED
@@ -1116,8 +1164,11 @@ export function EmployeeWorksheetView({
                 <th rowSpan={2} className="border-r border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-2 text-[var(--app-ink-secondary)] whitespace-nowrap">
                   Type
                 </th>
-                <th rowSpan={2} className="bg-[var(--app-surface-muted)] px-2.5 py-2 text-left text-[var(--app-ink-secondary)] whitespace-nowrap">
+                <th rowSpan={2} className="border-r border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2.5 py-2 text-left text-[var(--app-ink-secondary)] whitespace-nowrap">
                   Comparison / Remarks
+                </th>
+                <th rowSpan={2} className="no-print bg-[var(--app-surface-muted)] px-2 py-2 text-center text-[var(--app-ink-secondary)] whitespace-nowrap">
+                  Action
                 </th>
               </tr>
               <tr className="border-b border-[var(--app-border)] text-center text-[10px] font-bold text-[var(--app-ink-secondary)]">
@@ -1137,14 +1188,15 @@ export function EmployeeWorksheetView({
             <tbody className="divide-y divide-[var(--app-border)]">
               {active.days.map((d) => {
                 const isRest = d.status === 'weekend';
+                const isEditingRow = !isRest && editingRowDay === d.day;
                 const hasFullDayRemark =
                   !isRest &&
+                  !isEditingRow &&
                   !d.entry.amIn &&
                   !d.entry.amOut &&
                   !d.entry.pmIn &&
                   !d.entry.pmOut &&
-                  Boolean(d.entry.rawRemark.trim()) &&
-                  editingRemarkDay !== d.day;
+                  Boolean(d.entry.rawRemark.trim());
 
                 const ded = getDedBreakdown(d);
                 const dedCode = ded.main;
@@ -1159,12 +1211,21 @@ export function EmployeeWorksheetView({
                   (active.hasAnyDtrLog && (d.status !== 'blank_unimported' || dayHasAnyEntry));
 
                 return (
-                  <tr key={d.day}>
+                  <tr
+                    key={d.day}
+                    className={
+                      isEditingRow
+                        ? 'ring-1 ring-inset ring-teal-500/70 dark:ring-teal-400/60'
+                        : undefined
+                    }
+                  >
                     {/* Day name (blue tint matching Excel) */}
                     <td
                       className={`border-r border-[var(--app-border)] px-2.5 py-1 whitespace-nowrap font-medium ${
                         isRest
                           ? 'bg-sky-100/55 text-[var(--app-ink-muted)] dark:bg-sky-950/35 dark:text-sky-200/65'
+                          : isEditingRow
+                          ? 'bg-teal-100/75 text-teal-950 dark:bg-teal-950/60 dark:text-teal-100'
                           : 'bg-sky-100/75 text-[var(--app-ink)] dark:bg-sky-950/50 dark:text-sky-100'
                       }`}
                     >
@@ -1187,9 +1248,7 @@ export function EmployeeWorksheetView({
                     ) : hasFullDayRemark ? (
                       <td
                         colSpan={4}
-                        onClick={() => setEditingRemarkDay(d.day)}
-                        title="Click to edit remark or enter timestamps"
-                        className="cursor-pointer border-r border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-center font-bold tracking-wide text-rose-700 hover:bg-rose-50/50 dark:text-rose-300 dark:hover:bg-rose-950/35"
+                        className="border-r border-[var(--app-border)] bg-[var(--app-surface)] px-3 py-1.5 text-center font-bold tracking-wide text-rose-700 dark:text-rose-300"
                       >
                         {d.entry.rawRemark.toUpperCase()}
                       </td>
@@ -1198,56 +1257,49 @@ export function EmployeeWorksheetView({
                         const val = d.entry[field];
                         const variance = getPunchVariance(d, field);
                         const isBlankWarning = highlightBlankCells && !val;
-                        const isEditingThis =
-                          editingCell?.day === d.day && editingCell?.field === field;
                         const formatted = formatTime12h(val);
 
                         return (
                           <td
                             key={field}
-                            onClick={() => {
-                              if (!isEditingThis) {
-                                setEditingCell({ day: d.day, field });
-                              }
-                            }}
                             title={
                               isFlextime && field === 'pmOut' && d.effectiveRequiredOut
                                 ? variance
-                                  ? `${variance.label} (Required out: ${formatTime12h(d.effectiveRequiredOut)}) — click to edit`
-                                  : `Required out: ${formatTime12h(d.effectiveRequiredOut)} — click to edit`
+                                  ? `${variance.label} (Required out: ${formatTime12h(d.effectiveRequiredOut)})`
+                                  : `Required out: ${formatTime12h(d.effectiveRequiredOut)}`
                                 : isFlextime && field === 'amIn'
-                                ? `Flex arrival window: ${flexInLabel} — click to edit`
+                                ? `Flex arrival window: ${flexInLabel}`
                                 : variance && d.schedule
-                                ? `${variance.label} (Schedule: ${formatTime12h(d.schedule[field])}) — click to edit`
+                                ? `${variance.label} (Schedule: ${formatTime12h(d.schedule[field])})`
                                 : d.schedule
-                                ? `Schedule: ${formatTime12h(d.schedule[field])} — click to edit`
-                                : 'Click to edit'
+                                ? `Schedule: ${formatTime12h(d.schedule[field])}`
+                                : undefined
                             }
-                            className={`cursor-pointer border-r border-[var(--app-border)] px-2 py-1 text-center align-middle whitespace-nowrap ${
-                              isBlankWarning
-                                ? 'bg-amber-100/85 hover:bg-amber-200/70 dark:bg-amber-950/50 dark:hover:bg-amber-900/55'
+                            className={`border-r border-[var(--app-border)] px-2 py-1 text-center align-middle whitespace-nowrap ${
+                              isEditingRow
+                                ? 'bg-teal-50/45 dark:bg-teal-950/25'
+                                : isBlankWarning
+                                ? 'bg-amber-100/85 dark:bg-amber-950/50'
                                 : variance
-                                ? 'bg-rose-50/85 hover:bg-rose-100/70 dark:bg-rose-950/50 dark:hover:bg-rose-900/55'
-                                : 'bg-[var(--app-surface)] hover:bg-[var(--app-surface-muted)]'
+                                ? 'bg-rose-50/85 dark:bg-rose-950/50'
+                                : 'bg-[var(--app-surface)]'
                             }`}
                           >
-                            {isEditingThis ? (
+                            {isEditingRow ? (
                               <input
                                 type="time"
-                                autoFocus
+                                aria-label={`Day ${d.day} ${field}`}
                                 value={val.slice(0, 5)}
                                 onChange={(e) => {
                                   onUpdateDayEntry(active.employee.id, d.day, {
                                     [field]: e.target.value,
                                   });
-                                  if (editingRemarkDay === d.day && e.target.value) {
-                                    setEditingRemarkDay(null);
-                                  }
                                 }}
-                                onBlur={() => setEditingCell(null)}
                                 onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === 'Escape') {
-                                    setEditingCell(null);
+                                  if (e.key === 'Enter') {
+                                    handleFinishRowEdit();
+                                  } else if (e.key === 'Escape') {
+                                    handleCancelRowEdit();
                                   }
                                 }}
                                 className="w-[86px] rounded border border-teal-600 bg-[var(--app-surface)] px-1 py-0.5 font-mono text-[11px] text-[var(--app-ink)] focus:outline-none dark:border-teal-400"
@@ -1346,7 +1398,7 @@ export function EmployeeWorksheetView({
                       </td>
                     )}
 
-                    {/* Type / Excuse override with branching Leave submenu */}
+                    {/* Type / Excuse override (active only while row Edit mode is enabled) */}
                     <td className="border-r border-[var(--app-border)] px-1.5 py-1 text-center align-middle whitespace-nowrap">
                       {!isRest && (() => {
                         const currentType = d.entry.excuseType || 'none';
@@ -1368,6 +1420,23 @@ export function EmployeeWorksheetView({
                               ? `Leave · ${matchedLeave.shortCode}`
                               : 'Leave'
                             : 'Regular';
+
+                        if (!isEditingRow) {
+                          return (
+                            <span
+                              className={`inline-flex w-full min-w-[96px] items-center justify-center rounded border px-2 py-0.5 text-[11px] font-medium ${
+                                currentType === 'leave'
+                                  ? 'border-teal-300/70 bg-teal-50/60 text-teal-900 dark:border-teal-500/40 dark:bg-teal-950/35 dark:text-teal-200'
+                                  : currentType === 'holiday' || currentType === 'custom'
+                                  ? 'border-sky-300/70 bg-sky-50/60 text-sky-900 dark:border-sky-500/40 dark:bg-sky-950/35 dark:text-sky-200'
+                                  : 'border-transparent text-[var(--app-ink-secondary)]'
+                              }`}
+                            >
+                              <span className="truncate">{buttonLabel}</span>
+                            </span>
+                          );
+                        }
+
                         const isOpen = openTypeMenu?.day === d.day;
 
                         return (
@@ -1422,41 +1491,38 @@ export function EmployeeWorksheetView({
                     </td>
 
                     {/* Comparison / Status / Remark */}
-                    <td className="px-2.5 py-1 text-[11px] whitespace-nowrap">
-                      {editingRemarkDay === d.day ? (
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="text"
-                            autoFocus
-                            value={d.entry.rawRemark}
-                            placeholder={
-                              d.entry.excuseType === 'holiday'
-                                ? 'Specify holiday (e.g. Special Holiday)...'
-                                : d.entry.excuseType === 'custom'
-                                ? 'Write custom specifics...'
-                                : d.entry.excuseType === 'leave'
-                                ? 'Specify leave (e.g. Sick / Wellness)...'
-                                : 'Remark (e.g. SICK LEAVE WITH PAY)'
+                    <td className="border-r border-[var(--app-border)] px-2.5 py-1 text-[11px] whitespace-nowrap">
+                      {isEditingRow ? (
+                        <input
+                          type="text"
+                          aria-label={`Day ${d.day} remark`}
+                          value={d.entry.rawRemark}
+                          placeholder={
+                            d.entry.excuseType === 'holiday'
+                              ? 'Specify holiday (e.g. Special Holiday)...'
+                              : d.entry.excuseType === 'custom'
+                              ? 'Write custom specifics...'
+                              : d.entry.excuseType === 'leave'
+                              ? 'Specify leave (e.g. Sick / Wellness)...'
+                              : 'Remark (e.g. SICK LEAVE WITH PAY)'
+                          }
+                          onChange={(e) =>
+                            onUpdateDayEntry(active.employee.id, d.day, {
+                              rawRemark: e.target.value,
+                            })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              handleFinishRowEdit();
+                            } else if (e.key === 'Escape') {
+                              handleCancelRowEdit();
                             }
-                            onChange={(e) =>
-                              onUpdateDayEntry(active.employee.id, d.day, {
-                                rawRemark: e.target.value,
-                              })
-                            }
-                            onBlur={() => setEditingRemarkDay(null)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === 'Escape') {
-                                setEditingRemarkDay(null);
-                              }
-                            }}
-                            className="w-52 rounded border border-teal-600 bg-[var(--app-surface)] px-1.5 py-0.5 text-[11px] text-[var(--app-ink)] focus:outline-none dark:border-teal-400"
-                          />
-                        </div>
+                          }}
+                          className="w-48 rounded border border-teal-600 bg-[var(--app-surface)] px-1.5 py-0.5 text-[11px] text-[var(--app-ink)] focus:outline-none dark:border-teal-400"
+                        />
                       ) : (
                         <span
-                          onClick={() => !isRest && setEditingRemarkDay(d.day)}
-                          title={!isRest ? 'Click to edit remark or write custom specifics' : undefined}
-                          className={`${!isRest ? 'cursor-pointer hover:underline' : ''} ${
+                          className={
                             d.status === 'absent' || d.status === 'half_day_absent'
                               ? 'font-medium text-rose-700 dark:text-rose-300'
                               : d.status === 'late_or_ut' || d.status === 'incomplete'
@@ -1464,16 +1530,56 @@ export function EmployeeWorksheetView({
                               : d.status === 'excused'
                               ? 'font-medium text-teal-800 dark:text-teal-300'
                               : 'text-[var(--app-ink-muted)]'
-                          }`}
+                          }
                         >
                           {d.status === 'holiday' && !d.entry.rawRemark.trim()
-                            ? `${d.note || 'Holiday'} — click to specify`
+                            ? `${d.note || 'Holiday'} — click Edit to specify`
                             : d.entry.excuseType === 'custom' && !d.entry.rawRemark.trim()
-                            ? 'Custom — click to specify'
+                            ? 'Custom — click Edit to specify'
                             : d.entry.excuseType === 'leave' && !d.entry.rawRemark.trim()
-                            ? 'Leave — select Sick or Wellness'
+                            ? 'Leave — click Edit to select'
                             : d.note || (d.status === 'full_present' ? 'Matches schedule' : '')}
                         </span>
+                      )}
+                    </td>
+
+                    {/* Per-row Edit / Done / Cancel action control */}
+                    <td className="no-print px-2 py-1 text-center align-middle whitespace-nowrap">
+                      {!isRest && (
+                        isEditingRow ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={handleFinishRowEdit}
+                              title="Done editing this day"
+                              aria-label={`Done editing day ${d.day}`}
+                              className="inline-flex items-center gap-1 rounded border border-teal-700 bg-teal-700 px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-teal-800 dark:border-teal-500 dark:bg-teal-600 dark:hover:bg-teal-500"
+                            >
+                              <Check className="h-3 w-3" />
+                              Done
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleCancelRowEdit}
+                              title="Cancel and revert changes to this day"
+                              aria-label={`Cancel editing day ${d.day}`}
+                              className="inline-flex items-center justify-center rounded border border-[var(--app-border)] bg-[var(--app-surface)] p-0.5 text-[var(--app-ink-secondary)] hover:bg-[var(--app-surface-muted)] hover:text-rose-700 dark:hover:text-rose-300"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleStartRowEdit(d)}
+                            title={`Edit day ${d.day} entries`}
+                            aria-label={`Edit day ${d.day}`}
+                            className="inline-flex items-center gap-1 rounded border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--app-ink-secondary)] transition-colors hover:border-teal-600/50 hover:bg-teal-50 hover:text-teal-900 dark:hover:bg-teal-950/45 dark:hover:text-teal-200"
+                          >
+                            <Pencil className="h-2.5 w-2.5" />
+                            Edit
+                          </button>
+                        )
                       )}
                     </td>
                   </tr>
@@ -1504,7 +1610,7 @@ export function EmployeeWorksheetView({
                     </div>
                   )}
                 </td>
-                <td colSpan={4} className="px-3 py-2 text-left text-[11px] font-normal text-[var(--app-ink-secondary)] tabular-nums">
+                <td colSpan={5} className="px-3 py-2 text-left text-[11px] font-normal text-[var(--app-ink-secondary)] tabular-nums">
                   Absences: <strong className="text-[var(--app-ink)]">{active.totalAbsentDaysCount}d</strong>
                   <span className="mx-2 text-[var(--app-ink-muted)]">·</span>
                   Late: <strong className="text-[var(--app-ink)]">{formatHM(active.totalLateMins)}</strong>
@@ -1558,12 +1664,7 @@ export function EmployeeWorksheetView({
           }
           onUpdateDayEntry(active.employee.id, targetDay.day, patch);
           setOpenTypeMenu(null);
-          if (
-            nextType === 'custom' ||
-            (nextType === 'holiday' && !targetDay.entry.rawRemark.trim())
-          ) {
-            setEditingRemarkDay(targetDay.day);
-          }
+          setEditingRowDay(targetDay.day);
         };
 
         return (
@@ -1737,7 +1838,7 @@ export function EmployeeWorksheetView({
                         excuseType: 'leave',
                       });
                       setOpenTypeMenu(null);
-                      setEditingRemarkDay(targetDay.day);
+                      setEditingRowDay(targetDay.day);
                     }}
                     className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs font-medium text-[var(--app-ink-secondary)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)]"
                   >

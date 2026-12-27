@@ -45,7 +45,9 @@ import {
   SAMPLE_EMPLOYEES,
 } from './data/schoolData';
 import {
+  isSafeDtrSourceDataUrl,
   loadAllDtrSourceFiles,
+  sanitizeDtrFileName,
   saveDtrSourceFile,
 } from './utils/dtrFileStore';
 import {
@@ -1581,7 +1583,12 @@ export default function App() {
     fileName: string,
     dataUrl: string
   ) => {
-    void saveDtrSourceFile(monthKey, employeeId, fileName, dataUrl);
+    if (!isSafeDtrSourceDataUrl(dataUrl)) {
+      showToast('Only valid PDF, PNG, JPEG, or WebP DTR files can be attached.');
+      return;
+    }
+    const safeName = sanitizeDtrFileName(fileName);
+    void saveDtrSourceFile(monthKey, employeeId, safeName, dataUrl);
     setSheetsByMonth((prev) => {
       const mSheets = { ...(prev[monthKey] || {}) };
       const existingSheet = mSheets[employeeId] || {
@@ -1594,14 +1601,14 @@ export default function App() {
       };
       mSheets[employeeId] = {
         ...existingSheet,
-        sourceFileName: fileName,
+        sourceFileName: safeName,
         sourceFileDataUrl: dataUrl,
       };
       const next = { ...prev, [monthKey]: mSheets };
       sheetsByMonthRef.current = next;
       return next;
     });
-    showToast(`Attached actual DTR PDF: ${fileName}`);
+    showToast(`Attached actual DTR PDF: ${safeName}`);
   };
 
   const handleFillFromSchedule = (employeeId: string) => {

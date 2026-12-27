@@ -764,8 +764,17 @@ function wrapBase6476(b64: string): string {
   return lines.join('\r\n');
 }
 
+const ALLOWED_EMAIL_ATTACHMENT_MIMES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+]);
+
 function sanitizeAttachmentFilename(rawName: string, fallback: string): string {
-  const clean = sanitizeHeaderValue(rawName || fallback).replace(/["\\]/g, '_');
+  const clean = sanitizeHeaderValue(rawName || fallback)
+    .replace(/[\x00-\x1F\x7F/\\"]/g, '_')
+    .slice(0, 160);
   return clean || fallback;
 }
 
@@ -782,18 +791,23 @@ function parseDataUrlAttachment(
 
   const mimeMatch = header.match(/^data:([^;,]+)/i);
   let mimeType = (mimeMatch ? mimeMatch[1] : '').trim().toLowerCase();
+  if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
   if (!mimeType || mimeType === 'application/octet-stream') {
     const lowerName = (preferredFileName || '').toLowerCase();
     if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) mimeType = 'image/jpeg';
     else if (lowerName.endsWith('.png')) mimeType = 'image/png';
     else if (lowerName.endsWith('.webp')) mimeType = 'image/webp';
-    else mimeType = 'application/pdf';
+    else if (lowerName.endsWith('.pdf')) mimeType = 'application/pdf';
+    else return null;
   }
-  const ext = mimeType.includes('jpeg')
+  if (!ALLOWED_EMAIL_ATTACHMENT_MIMES.has(mimeType)) {
+    return null;
+  }
+  const ext = mimeType === 'image/jpeg'
     ? 'jpg'
-    : mimeType.includes('png')
+    : mimeType === 'image/png'
     ? 'png'
-    : mimeType.includes('webp')
+    : mimeType === 'image/webp'
     ? 'webp'
     : 'pdf';
   const fallback = `DTR_${safeEmpName}.${ext}`;

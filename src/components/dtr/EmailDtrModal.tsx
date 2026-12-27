@@ -30,6 +30,7 @@ import {
   sendEmployeeDtrEmail,
 } from '../../utils/gmailDtr';
 import { MONTH_NAMES } from '../../utils/dtrEngine';
+import { isSafeDtrSourceDataUrl, sanitizeDtrFileName } from '../../utils/dtrFileStore';
 
 interface EmailDtrModalProps {
   open: boolean;
@@ -120,15 +121,36 @@ export function EmailDtrModal({
     const empId = attachTargetIdRef.current;
     attachTargetIdRef.current = null;
     if (!file || !empId) return;
+    const allowedTypes = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+    const lowerName = file.name.toLowerCase();
+    const hasAllowedExt =
+      lowerName.endsWith('.pdf') ||
+      lowerName.endsWith('.png') ||
+      lowerName.endsWith('.jpg') ||
+      lowerName.endsWith('.jpeg') ||
+      lowerName.endsWith('.webp');
+    if ((file.type && !allowedTypes.has(file.type.toLowerCase())) || (!file.type && !hasAllowedExt)) {
+      setAuthError('Please attach a valid PDF, PNG, JPEG, or WebP DTR file.');
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setAuthError('The selected DTR file is too large (maximum 20 MB).');
+      return;
+    }
+    const safeName = sanitizeDtrFileName(file.name);
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = String(reader.result || '');
-      if (!dataUrl) return;
+      if (!isSafeDtrSourceDataUrl(dataUrl)) {
+        setAuthError('Could not attach that file. Only PDF, PNG, JPEG, and WebP DTR files are allowed.');
+        return;
+      }
+      setAuthError(null);
       setOverrideAttachments((prev) => ({
         ...prev,
-        [empId]: { fileName: file.name, dataUrl },
+        [empId]: { fileName: safeName, dataUrl },
       }));
-      onAttachDtrFile?.(empId, file.name, dataUrl);
+      onAttachDtrFile?.(empId, safeName, dataUrl);
     };
     reader.readAsDataURL(file);
   };

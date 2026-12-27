@@ -58,7 +58,14 @@ function getGeminiClient(forceRecreate = false): GoogleGenAI | null {
 }
 
 const app = express();
-app.use(express.json({ limit: '150mb' }));
+app.disable('x-powered-by');
+app.use((_req: Request, res: Response, next: express.NextFunction) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+app.use(express.json({ limit: '1mb' }));
+const largeJsonParser = express.json({ limit: '150mb' });
 
 // Track DAILY quota exhaustion per model so we never stampede a 20/day fallback model
 const modelCooldownUntil = new Map<string, number>();
@@ -1246,7 +1253,7 @@ app.get('/api/db/state', requireAdminAuth, async (_req: Request, res: Response) 
   }
 });
 
-app.put('/api/db/workspace', requireAdminAuth, async (req: Request, res: Response) => {
+app.put('/api/db/workspace', requireAdminAuth, largeJsonParser, async (req: Request, res: Response) => {
   try {
     const body = (req.body || {}) as {
       employees?: unknown;
@@ -1299,7 +1306,7 @@ app.put('/api/db/workspace', requireAdminAuth, async (req: Request, res: Respons
   }
 });
 
-app.put('/api/db/sheets', requireAdminAuth, async (req: Request, res: Response) => {
+app.put('/api/db/sheets', requireAdminAuth, largeJsonParser, async (req: Request, res: Response) => {
   try {
     const body = (req.body || {}) as {
       monthKey?: unknown;
@@ -1337,7 +1344,7 @@ app.put('/api/db/sheets', requireAdminAuth, async (req: Request, res: Response) 
   }
 });
 
-app.post('/api/db/history', requireAdminAuth, async (req: Request, res: Response) => {
+app.post('/api/db/history', requireAdminAuth, largeJsonParser, async (req: Request, res: Response) => {
   try {
     const body = (req.body || {}) as { snapshot?: unknown };
     const snap = isPlainObject(body.snapshot) ? body.snapshot : null;
@@ -1412,7 +1419,7 @@ app.get('/api/db/export-file', requireAdminAuth, async (_req: Request, res: Resp
   }
 });
 
-app.post('/api/db/import-file', requireAdminAuth, async (req: Request, res: Response) => {
+app.post('/api/db/import-file', requireAdminAuth, largeJsonParser, async (req: Request, res: Response) => {
   try {
     const body = (req.body || {}) as { fileBase64?: unknown };
     if (typeof body.fileBase64 !== 'string' || !body.fileBase64.trim()) {
@@ -1421,6 +1428,11 @@ app.post('/api/db/import-file', requireAdminAuth, async (req: Request, res: Resp
     }
     const raw = body.fileBase64.trim();
     const cleanB64 = raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw;
+    const maxEncodedLen = Math.ceil((25 * 1024 * 1024 * 4) / 3) + 16;
+    if (cleanB64.length > maxEncodedLen) {
+      res.status(413).json({ error: 'SQLite database file must be 25 MB or smaller.' });
+      return;
+    }
     const buffer = Buffer.from(cleanB64, 'base64');
     if (buffer.length > 25 * 1024 * 1024) {
       res.status(413).json({ error: 'SQLite database file must be 25 MB or smaller.' });
@@ -1536,7 +1548,7 @@ function parseCompactRowLine(line: string): NormalizedDtrEntry | null {
   return { day, amIn, amOut, pmIn, pmOut, rawRemark: cleanRemark };
 }
 
-app.post('/api/parse-dtr', requireAdminAuth, async (req: Request, res: Response) => {
+app.post('/api/parse-dtr', requireAdminAuth, largeJsonParser, async (req: Request, res: Response) => {
   try {
     const ai = getGeminiClient();
     if (!ai) {
@@ -1588,17 +1600,22 @@ app.post('/api/parse-dtr', requireAdminAuth, async (req: Request, res: Response)
       .update(`:${defaultMonth}:${defaultYear}`)
       .digest('hex');
 
+    const safeFileName = String(body.fileName || 'DTR.pdf')
+      .replace(/[\r\n\t\x00-\x1F\x7F"]/g, ' ')
+      .trim()
+      .slice(0, 120) || 'DTR.pdf';
+
     const cached = getCachedDtr(cacheKey);
     if (cached) {
       res.json({
-        fileName: body.fileName || 'DTR.pdf',
+        fileName: safeFileName,
         records: cached,
         cached: true,
       });
       return;
     }
 
-    const promptText = `Extract each distinct employee DTR from this Philippine Form 48 / biometric DTR ("${body.fileName || 'DTR.pdf'}").
+    const promptText = `Extract each distinct employee DTR from this Philippine Form 48 / biometric DTR ("${safeFileName}").
 
 RULES:
 1. If TWO identical copies appear side-by-side (LEFT and RIGHT), read ONLY the LEFT copy and ignore the RIGHT copy completely.
@@ -1874,7 +1891,7 @@ RULES:
     setCachedDtr(cacheKey, dedupedRecords);
 
     res.json({
-      fileName: body.fileName || 'DTR.pdf',
+      fileName: safeFileName,
       records: dedupedRecords,
     });
   } catch (err: unknown) {
@@ -1942,8 +1959,9 @@ app.use(
       res.status(400).json({ error: 'Invalid request payload.' });
       return;
     }
-    res.status(err?.status && err.status >= 400 ? err.status : 500).json({
-      error: err?.message || 'Unexpected server error.',
+    const statusCode = err?.status && err.status >= 400 ? err.status : 500;
+    res.status(statusCode).json({
+      error: statusCode >= 500 ? 'Unexpected server error.' : err?.message || 'Request failed.',
     });
   }
 );

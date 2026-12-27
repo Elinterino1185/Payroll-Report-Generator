@@ -11,6 +11,9 @@ import {
 import { columnIndexToLetter, detectHeaderRowIndex } from './payrollEngine';
 
 export async function parseSpreadsheetFile(file: File): Promise<ImportedWorkbook> {
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Spreadsheet file is too large (maximum 15 MB).');
+  }
   const buffer = await file.arrayBuffer();
   const wb = XLSX.read(buffer, { type: 'array', cellDates: true, cellFormula: true, raw: true });
 
@@ -369,7 +372,10 @@ export function exportPayrollCSV(
   ];
 
   const escape = (val: string | number) => {
-    const str = String(val);
+    let str = String(val);
+    if (typeof val === 'string' && /^[=+\-@\t\r]/.test(str) && !/^-?\d+(?:\.\d+)?$/.test(str.trim())) {
+      str = `'${str}`;
+    }
     return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
   };
 

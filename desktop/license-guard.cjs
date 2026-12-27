@@ -534,7 +534,9 @@ function buildLockPageHtml(reason, fingerprint) {
   const safeReason = String(reason || 'Single-PC activation required.')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
   const hwShort = String(fingerprint || '').slice(0, 12).toUpperCase() || 'UNKNOWN';
   return `<!doctype html>
 <html lang="en">
