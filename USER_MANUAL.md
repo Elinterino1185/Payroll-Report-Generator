@@ -71,7 +71,7 @@ Welcome! This guide walks you through everything in **Payroll Reports Generator*
 
 - **What `D/HH/MM` means**: DepEd Form 7 counts total lates, undertime, and absences as **Days / Hours / Minutes**. Every 8 hours (`480 minutes`) equals 1 full day (`1/00/00`).
 - **Estimated Salary Deduction**: The app divides Basic Monthly Salary by 22 working days to get the daily rate, then multiplies by the deductible days/hours/minutes.
-- **Holidays & School Rules (`School Settings → Rules & Holidays`)**: Select any plotting month and year, click **Auto-Fill National Holidays** to automatically load standard Philippine national holidays, add custom suspension days, and apply attendance rules to specific employee groups (**All Employees**, **All Teachers Only**, or **All Non-Teaching Personnel**) in the dashboard.
+- **Holidays & School Rules (`School Settings → Rules & Holidays`)**: Select any plotting month and year, click **Auto-Fill National Holidays** to automatically load standard Philippine national holidays, add custom suspension days, and click **Apply Rules in Dashboard** to automatically populate holiday and suspension remarks onto blank employee DTR dates for the selected group (**All Employees**, **All Teachers Only**, or **All Non-Teaching Personnel**). Existing entries, punches, and approved leaves are never overridden.
 - **Opening Actual Uploaded DTRs**: Uploaded DTR files are saved automatically. Click the **"Open Actual DTR"** button in any employee worksheet to view the original uploaded DTR document anytime.
 
 ---

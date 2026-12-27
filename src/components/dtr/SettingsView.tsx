@@ -75,6 +75,13 @@ interface SettingsViewProps {
   onChangeTheme?: (theme: AppThemeId) => void;
   onUpdateSettings: (updater: (prev: SchoolSettings) => SchoolSettings) => void;
   onSecurityQuestionsSaved?: () => void;
+  onChangeMonthYear?: (month: number, year: number) => void;
+  onApplyHolidayRulesToDashboard?: (params: {
+    targetGroup: 'all' | 'teachers' | 'non_teaching';
+    month: number;
+    year: number;
+    holidays: { day: number; label: string }[];
+  }) => { updatedEmployeesCount: number; updatedDaysCount: number };
 }
 
 export function SettingsView({
@@ -101,6 +108,8 @@ export function SettingsView({
   onChangeTheme,
   onUpdateSettings,
   onSecurityQuestionsSaved,
+  onChangeMonthYear,
+  onApplyHolidayRulesToDashboard,
 }: SettingsViewProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -498,7 +507,40 @@ export function SettingsView({
         : applyTargetGroup === 'non_teaching'
         ? 'All Non-Teaching Personnel'
         : 'All Employees';
-    setApplyNotice(`Rules & Holidays successfully applied to ${groupLabel} for ${MONTH_NAMES[plotMonth - 1]} ${plotYear} in the Dashboard!`);
+
+    if (plotHolidays.length === 0) {
+      setApplyNotice(
+        `No holidays or suspensions are listed for ${MONTH_NAMES[plotMonth - 1]} ${plotYear}. Please add days or click Auto-Fill National Holidays first.`
+      );
+      return;
+    }
+
+    if (onApplyHolidayRulesToDashboard) {
+      const res = onApplyHolidayRulesToDashboard({
+        targetGroup: applyTargetGroup,
+        month: plotMonth,
+        year: plotYear,
+        holidays: plotHolidays,
+      });
+
+      if (res.updatedDaysCount > 0) {
+        setApplyNotice(
+          `Successfully applied to Dashboard! Automatically loaded holidays/suspensions into ${res.updatedDaysCount} blank date(s) across ${res.updatedEmployeesCount} employee DTR(s) for ${groupLabel} (${MONTH_NAMES[plotMonth - 1]} ${plotYear}). Existing punches, leaves, and entries were preserved and not overridden.`
+        );
+      } else {
+        setApplyNotice(
+          `Rules checked for ${groupLabel} (${MONTH_NAMES[plotMonth - 1]} ${plotYear}). No blank dates needed filling because all holiday dates already had existing entries or punches.`
+        );
+      }
+    } else {
+      setApplyNotice(
+        `Rules & Holidays successfully applied to ${groupLabel} for ${MONTH_NAMES[plotMonth - 1]} ${plotYear} in the Dashboard!`
+      );
+    }
+
+    if (onChangeMonthYear && (plotMonth !== month || plotYear !== year)) {
+      onChangeMonthYear(plotMonth, plotYear);
+    }
   };
 
   return (
@@ -1377,7 +1419,7 @@ export function SettingsView({
             Apply Rules &amp; Holidays to Dashboard
           </h2>
           <p className="mt-0.5 text-xs text-[var(--app-ink-secondary)]">
-            Select employee group and push attendance rules and holiday settings to the active dashboard period.
+            Select employee group to automatically load holidays and suspensions into blank employee DTR dates for this period. Existing punches, leaves, and entries are never overridden.
           </p>
         </div>
 

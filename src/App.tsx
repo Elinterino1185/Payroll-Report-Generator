@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -50,6 +50,7 @@ import {
   MONTH_NAMES,
   normalizeTimeString,
 } from './utils/dtrEngine';
+import { resolvePersonnelCategory } from './utils/cscLeaveRules';
 import {
   exportAllReportsExcel,
   exportBothTransmittalsExcel,
@@ -1515,6 +1516,108 @@ export default function App() {
     showToast(`Cleared all DTR logs for ${MONTH_NAMES[month - 1]} ${year}`);
   };
 
+  const handleApplyHolidayRulesToDashboard = useCallback(
+    ({
+      targetGroup,
+      month: targetMonth,
+      year: targetYear,
+      holidays,
+    }: {
+      targetGroup: 'all' | 'teachers' | 'non_teaching';
+      month: number;
+      year: number;
+      holidays: { day: number; label: string }[];
+    }) => {
+      const targetMonthKey = getMonthKey(targetYear, targetMonth);
+      const targetEmployees = employees.filter((emp) => {
+        if (targetGroup === 'all') return true;
+        const cat = resolvePersonnelCategory(emp);
+        if (targetGroup === 'teachers') return cat === 'teaching';
+        if (targetGroup === 'non_teaching') return cat === 'non_teaching';
+        return true;
+      });
+
+      if (targetEmployees.length === 0 || holidays.length === 0) {
+        return { updatedEmployeesCount: 0, updatedDaysCount: 0 };
+      }
+
+      const daysInMonth = getDaysInMonth(targetYear, targetMonth);
+      const currentMonthSheets = { ...(sheetsByMonthRef.current[targetMonthKey] || {}) };
+      let totalEmployeesUpdated = 0;
+      let totalDaysUpdated = 0;
+
+      for (const emp of targetEmployees) {
+        const existingSheet = currentMonthSheets[emp.id];
+        const entries: Record<number, DailyAttendanceEntry> = { ...(existingSheet?.entries || {}) };
+        let empUpdated = false;
+
+        for (const h of holidays) {
+          if (h.day < 1 || h.day > daysInMonth) continue;
+          const existingEntry = entries[h.day];
+          const hasPunches = Boolean(
+            existingEntry?.amIn?.trim() ||
+            existingEntry?.amOut?.trim() ||
+            existingEntry?.pmIn?.trim() ||
+            existingEntry?.pmOut?.trim()
+          );
+          const hasRemark = Boolean(existingEntry?.rawRemark?.trim());
+          const hasExcuse = Boolean(existingEntry?.excuseType && existingEntry.excuseType !== 'none');
+
+          // Automatically load when the specific date is blank; never override existing entries or punches
+          if (!hasPunches && !hasRemark && !hasExcuse) {
+            entries[h.day] = {
+              day: h.day,
+              amIn: '',
+              amOut: '',
+              pmIn: '',
+              pmOut: '',
+              rawRemark: h.label,
+              excuseType: 'holiday',
+            };
+            empUpdated = true;
+            totalDaysUpdated += 1;
+          }
+        }
+
+        if (empUpdated) {
+          currentMonthSheets[emp.id] = {
+            employeeId: emp.id,
+            month: targetMonth,
+            year: targetYear,
+            entries,
+            reasonOverride: existingSheet?.reasonOverride || 'NONE',
+            divisionAction: existingSheet?.divisionAction || 'n/a',
+            sourceFileName: existingSheet?.sourceFileName,
+            sourceFileDataUrl: existingSheet?.sourceFileDataUrl,
+            importedAt: existingSheet?.importedAt || new Date().toISOString(),
+          };
+          totalEmployeesUpdated += 1;
+        }
+      }
+
+      if (totalEmployeesUpdated > 0) {
+        const nextSheetsByMonth = {
+          ...sheetsByMonthRef.current,
+          [targetMonthKey]: currentMonthSheets,
+        };
+        sheetsByMonthRef.current = nextSheetsByMonth;
+        setSheetsByMonth(nextSheetsByMonth);
+
+        if (authAuthenticated && sqliteHydratedRef.current) {
+          void syncMonthSheetsToSqlite(targetMonthKey, currentMonthSheets)
+            .then((stats) => setDbStats(stats))
+            .catch(() => {});
+        }
+      }
+
+      return {
+        updatedEmployeesCount: totalEmployeesUpdated,
+        updatedDaysCount: totalDaysUpdated,
+      };
+    },
+    [employees, authAuthenticated]
+  );
+
   const handleClearRoster = () => {
     setEmployees([]);
     setActiveWorksheetEmployeeId('');
@@ -2470,6 +2573,11 @@ export default function App() {
                 onSecurityQuestionsSaved={() => setHasSecurityQuestions(true)}
                 theme={theme}
                 onChangeTheme={setTheme}
+                onChangeMonthYear={(m, y) => {
+                  setMonth(m);
+                  setYear(y);
+                }}
+                onApplyHolidayRulesToDashboard={handleApplyHolidayRulesToDashboard}
               />
             )}
 
