@@ -1,4 +1,5 @@
-import { Download, Printer } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Download, Pencil, Printer } from 'lucide-react';
 import { ComputedEmployeeSummary, SchoolSettings } from '../../types/dtr';
 import {
   compareByOldestEmpNo,
@@ -39,6 +40,83 @@ function extractRegionFilipino(regionDivision: string): string {
   const match = (regionDivision || '').match(/\bREGION\s+([IVXLCDM]+|\d+)\b/i);
   if (match) return `Rehiyon ${match[1].toUpperCase()}`;
   return '';
+}
+
+function SchoolAssignmentCell({
+  employeeName,
+  value,
+  defaultValue,
+  onSave,
+}: {
+  employeeName: string;
+  value?: string;
+  defaultValue: string;
+  onSave: (nextValue: string) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState('');
+  const skipCommitRef = useRef(false);
+
+  const displayText = (value ?? '').trim() || defaultValue;
+
+  const commitDraft = (raw: string) => {
+    const trimmed = raw.trim();
+    const current = (value ?? '').trim();
+    // If user didn't change the default fallback, keep saved value unset so future default changes still apply
+    if (!current && trimmed === defaultValue.trim()) {
+      return;
+    }
+    if (trimmed !== current) {
+      onSave(trimmed);
+    }
+  };
+
+  return (
+    <td className="group/assign relative border border-black px-1 py-0.5 text-center">
+      <div className="relative flex items-center print:hidden">
+        <input
+          type="text"
+          value={focused ? draft : displayText}
+          onFocus={() => {
+            skipCommitRef.current = false;
+            setDraft((value ?? '').trim() || defaultValue);
+            setFocused(true);
+          }}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => {
+            if (!skipCommitRef.current) {
+              commitDraft(draft);
+            }
+            skipCommitRef.current = false;
+            setFocused(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.currentTarget.blur();
+            } else if (e.key === 'Escape') {
+              skipCommitRef.current = true;
+              setDraft((value ?? '').trim() || defaultValue);
+              setFocused(false);
+              e.currentTarget.blur();
+            }
+          }}
+          placeholder="Enter school/assignment"
+          title="Click to edit School/Assignment (leave blank to use default)"
+          aria-label={`School or assignment for ${employeeName}`}
+          className="w-full rounded border border-dashed border-slate-300 bg-transparent px-1.5 py-0.5 pr-4 text-center font-serif text-[11px] text-black placeholder:text-slate-400 hover:border-teal-600 hover:bg-teal-50/40 focus:border-solid focus:border-teal-600 focus:bg-white focus:outline-none"
+        />
+        {!focused && (
+          <Pencil
+            aria-hidden="true"
+            className="pointer-events-none absolute right-1 h-2.5 w-2.5 text-slate-400 opacity-0 transition-opacity group-hover/assign:opacity-100"
+          />
+        )}
+      </div>
+      <span className="hidden font-serif text-[11px] text-black print:inline">
+        {displayText}
+      </span>
+    </td>
+  );
 }
 
 export function TransmittalView({
@@ -225,18 +303,12 @@ export function TransmittalView({
                   <td className="border border-black px-2 py-1 text-center whitespace-nowrap">
                     {s.employee.positionTitle}
                   </td>
-                  <td className="border border-black px-1 py-0.5 text-center">
-                    <input
-                      type="text"
-                      value={s.schoolAssignment ?? ''}
-                      onChange={(e) =>
-                        onUpdateSchoolAssignment(s.employee.id, e.target.value)
-                      }
-                      placeholder={defaultSchoolAssign}
-                      aria-label={`School or assignment for ${s.employee.name}`}
-                      className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-center font-serif text-[11px] text-black placeholder:text-black focus:border-teal-600 focus:bg-white focus:outline-none print:placeholder:text-black"
-                    />
-                  </td>
+                  <SchoolAssignmentCell
+                    employeeName={s.employee.name}
+                    value={s.schoolAssignment}
+                    defaultValue={defaultSchoolAssign}
+                    onSave={(nextVal) => onUpdateSchoolAssignment(s.employee.id, nextVal)}
+                  />
                   <td className="border border-black px-2 py-1 text-center">
                     {s.remarksText}
                   </td>
