@@ -1,3 +1,5 @@
+import { buildAllReportsPdfDoc } from './allReportsPdf';
+import { loadDepEdSealDataUrl } from './depedSeal';
 import { initializeApp, getApps } from 'firebase/app';
 import {
   getAuth,
