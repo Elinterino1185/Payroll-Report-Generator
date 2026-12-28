@@ -334,13 +334,14 @@ function parseOcrTimeToken(rawCandidate: string): {
   normalized: string;
   hadExplicitMeridiem: boolean;
 } | null {
-  // Handle occasional OCR dot/no-colon glitches like "07.0000 AM" or "07:10:00 AM"
+  // Handle occasional OCR dot/no-colon glitches like "07.0000 AM", "065535 AM", or "07:10:00 AM"
   let cleaned = normalizeOcrMeridiem(rawCandidate)
+    .replace(/^(\d{2})(\d{2})(\d{2})(?=\s*(?:AM|PM)$)/i, '$1:$2:$3')
+    .replace(/^(\d{1,2})(\d{2})(?=\s*(?:AM|PM)$)/i, '$1:$2')
     .replace(/(\d)\.(\d{2})00(?=\s*(?:AM|PM)?$)/i, '$1:$2')
     .replace(/(\d)\.(\d{2})(?=[:.]\d{2}|\s*(?:AM|PM)?$)/gi, '$1:$2')
     .replace(/;/g, ':');
 
-  // Fix common OCR confusion in leading digits if surrounded by time format
   const hadExplicitMeridiem = /(?:AM|PM)$/i.test(cleaned);
   const norm = normalizeTimeString(cleaned);
   if (!norm) return null;
@@ -359,7 +360,14 @@ function extractTimesWithX(
     if (w.xMid > maxXLimit) continue;
     const token = w.text.trim();
 
-    if (/^\d{1,2}[:.;]\d{2}(?:[:.;]?\d{2})?(?:(?:AM|PM))?$/i.test(token)) {
+    const isColonTime = /^\d{1,2}[:.;]\d{2}(?:[:.;]?\d{2})?(?:(?:AM|PM))?$/i.test(token);
+    const isBareMeridiemTime =
+      /^\d{4}(?:\d{2})?$/.test(token) &&
+      i + 1 < words.length &&
+      words[i + 1].x0 - w.x1 < Math.max(45, w.h * 2.5) &&
+      /^(?:A\.?M\.?|P\.?M\.?|NN|NOON)$/i.test(words[i + 1].text.trim());
+
+    if (isColonTime || isBareMeridiemTime) {
       let combined = token;
       let nextMeridiemUsed = false;
       if (!/(?:AM|PM)$/i.test(token) && i + 1 < words.length) {
@@ -567,24 +575,45 @@ function parseForm48FromOcrWords(
     }
   }
 
-  // Detect table start (below header) and table end (above I CERTIFY / TOTAL)
+  // Detect table start (below header) and table end (above I CERTIFY / TOTAL).
+  // Guard against matching "arrival at and departure from the office" inside the certification footer!
+  let headerFloorY = 0;
   let bodyStartY = 0;
   let bodyEndY = Infinity;
+  const maxRowY = rows[rows.length - 1]?.yMid || 1;
+
   for (const r of rows) {
+    // Track top metadata/header lines ("For the Month of", "Official hours", "Arrival and departure (Saturdays)")
     if (
-      bodyStartY === 0 &&
-      /\b(arrival|departure)\b/i.test(r.text) &&
-      !/saturday/i.test(r.text)
+      r.yMid < maxRowY * 0.35 &&
+      (MONTH_YEAR_RE.test(r.text) ||
+        /\b(?:official\s+hours|for\s+the\s+month|regular\s+days|arrival\s+and\s+departure)\b/i.test(r.text))
     ) {
-      bodyStartY = r.yMid + 12;
+      headerFloorY = Math.max(headerFloorY, r.yMid + 12);
     }
+
     if (
-      r.yMid > bodyStartY + 100 &&
       bodyEndY === Infinity &&
+      r.yMid > Math.max(bodyStartY, headerFloorY, maxRowY * 0.35) &&
       FOOTER_LINE_RE.test(r.text)
     ) {
       bodyEndY = r.yMid - 8;
+      break;
     }
+
+    if (
+      bodyStartY === 0 &&
+      bodyEndY === Infinity &&
+      r.yMid < maxRowY * 0.35 &&
+      /\b(arrival|departure)\b/i.test(r.text) &&
+      !/saturday|from\s+the\s+office|recorded\s+daily/i.test(r.text)
+    ) {
+      bodyStartY = r.yMid + 12;
+    }
+  }
+
+  if (bodyStartY === 0 || bodyStartY >= bodyEndY) {
+    bodyStartY = headerFloorY < bodyEndY ? headerFloorY : 0;
   }
 
   const bodyRows = rows.filter((r) => r.yMid > bodyStartY && r.yMid < bodyEndY);
@@ -691,7 +720,7 @@ function parseForm48FromOcrWords(
 
     const cleanRemark = remainderWords
       .map((w) => w.text)
-      .filter((t) => !/^[-–—_|.:\s]+$/.test(t) && !/^\d{1,2}$/.test(t))
+      .filter((t) => !/^[-–—_|.:;,\s]+$/.test(t) && !/^\d{1,2}$/.test(t))
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
