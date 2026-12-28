@@ -440,21 +440,21 @@ function drawDataSet(ctx: CanvasRenderingContext2D, W: number, H: number) {
   fillRound(ctx, cx, 122, 824, 174, 10, PALETTE.white, PALETTE.border, 1.5);
   drawText(ctx, 'Excel File: Employees DataSet Template.xlsx (Type starting at Row 5)', cx + 18, 146, 13.5, '#1d6f42', 'bold');
 
-  const cols = ['Row', 'Full Name (LAST, FIRST)', 'Emp. No.', 'Position', 'Dept', 'Salary', 'Schedule'];
-  const colX = [0, 50, 270, 360, 485, 550, 650, 788];
+  const cols = ['Row', 'Full Name (LAST, FIRST)', 'Emp. No.', 'Position', 'Class.', 'Dept', 'Salary', 'Schedule'];
+  const colX = [0, 40, 222, 298, 396, 488, 540, 622, 788];
   const tx = cx + 18;
   const ty = 166;
   // Header row (row 4)
   ctx.fillStyle = '#1d6f42';
   ctx.fillRect(tx, ty, 788, 28);
   cols.forEach((c, i) => {
-    drawText(ctx, c, tx + colX[i] + 8, ty + 14, 11.5, '#ffffff', 'bold');
+    drawText(ctx, c, tx + colX[i] + 6, ty + 14, 11, '#ffffff', 'bold');
   });
 
   const rows = [
-    ['5', 'DELA CRUZ, JUAN M.', '401122', 'Teacher I', 'JHS', '27,000', 'Fixed 7:00-4:15'],
-    ['6', 'SANTOS, MARIA L.', '401145', 'Teacher III', 'SHS', '30,500', 'Flex 7:00-9:00'],
-    ['7', 'REYES, ANA P.', '401189', 'Admin Asst II', 'NTP', '21,300', 'Fixed 8:00-5:00'],
+    ['5', 'DELA CRUZ, JUAN M.', '401122', 'Teacher I', 'Teaching', 'JHS', '27,000', 'Fixed 7:00-4:15'],
+    ['6', 'SANTOS, MARIA L.', '401145', 'Teacher III', 'Teaching', 'SHS', '30,500', 'Flex 7:00-9:00'],
+    ['7', 'REYES, ANA P.', '401189', 'Admin Asst II', 'Non-Teach', 'SHS', '21,300', 'Fixed 8:00-5:00'],
   ];
   rows.forEach((r, ri) => {
     const ry = ty + 28 + ri * 30;
@@ -467,11 +467,11 @@ function drawDataSet(ctx: CanvasRenderingContext2D, W: number, H: number) {
       drawText(
         ctx,
         cell,
-        tx + colX[ci] + 8,
+        tx + colX[ci] + 6,
         ry + 15,
-        11.5,
-        ci === 6 && ri === 1 ? PALETTE.tealDark : PALETTE.ink,
-        ci === 0 || (ci === 6 && ri === 1) ? 'bold' : 'normal'
+        11,
+        ci === 7 && ri === 1 ? PALETTE.tealDark : PALETTE.ink,
+        ci === 0 || (ci === 7 && ri === 1) ? 'bold' : 'normal'
       );
     });
   });

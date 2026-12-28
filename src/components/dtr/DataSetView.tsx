@@ -62,18 +62,23 @@ export function DataSetView({
 }: DataSetViewProps) {
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState<'all' | Department>('all');
+  const [classFilter, setClassFilter] = useState<'all' | PersonnelCategory>('all');
   const [editing, setEditing] = useState<SchoolEmployee | null>(null);
   const [confirmClearRoster, setConfirmClearRoster] = useState(false);
 
+  const hasLegacyNtp = employees.some((e) => e.department === 'NTP');
+
   const filtered = employees.filter((e) => {
     if (deptFilter !== 'all' && e.department !== deptFilter) return false;
+    if (classFilter !== 'all' && resolvePersonnelCategory(e) !== classFilter) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
       e.name.toLowerCase().includes(q) ||
       e.empNo.toLowerCase().includes(q) ||
       e.positionTitle.toLowerCase().includes(q) ||
-      e.sheetTabName.toLowerCase().includes(q)
+      e.sheetTabName.toLowerCase().includes(q) ||
+      e.department.toLowerCase().includes(q)
     );
   });
 
@@ -86,6 +91,7 @@ export function DataSetView({
       positionTitle: 'Teacher I',
       department: 'JHS',
       payrollGroup: 'JHS',
+      personnelCategory: 'teaching',
       status: 'P',
       basicMonthlySalary: 31705,
       peraAca: defaultPeraAca,
@@ -101,6 +107,7 @@ export function DataSetView({
     onUpsertEmployee({
       ...editing,
       name: editing.name.trim().toUpperCase(),
+      personnelCategory: editing.personnelCategory || resolvePersonnelCategory(editing),
       payrollGroup: resolvePayrollGroup(editing),
       sheetTabName: extractSurnameTab(editing.sheetTabName || editing.name),
     });
@@ -134,11 +141,11 @@ export function DataSetView({
             <span className="font-mono font-medium text-[var(--app-ink)]">
               DataSet!A{dataSetStartRow}:A{dataSetEndRow ?? ''}
             </span>{' '}
-            (schedules in A–AA). Optional{' '}
+            (schedules in A–AD).{' '}
             <span className="font-medium text-[var(--app-ink)]">
-              Category, Gender, Civil Status, and Solo Parent
+              Classification (Teaching / Non-Teaching), Dept. (JHS / SHS), Sex, and Civil Status
             </span>{' '}
-            columns automatically filter CSC leave eligibility.
+            trace personnel category, payroll group, and CSC leave eligibility.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -245,21 +252,43 @@ export function DataSetView({
               className="w-64 rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] py-1.5 pr-3 pl-8 text-xs text-[var(--app-ink)] placeholder:text-[var(--app-ink-muted)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
             />
           </div>
-          <div className="inline-flex items-center rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]">
-            {(['all', 'JHS', 'SHS', 'NTP'] as const).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setDeptFilter(d)}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  deptFilter === d
-                    ? 'bg-[var(--app-surface)] text-[var(--app-ink)] shadow-xs'
-                    : 'text-[var(--app-ink-muted)] hover:text-[var(--app-ink)]'
-                }`}
-              >
-                {d === 'all' ? 'All' : d}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]">
+              {([
+                { id: 'all', label: 'All Staff' },
+                { id: 'teaching', label: 'Teaching' },
+                { id: 'non_teaching', label: 'Non-Teaching' },
+              ] as const).map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setClassFilter(c.id)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    classFilter === c.id
+                      ? 'bg-[var(--app-surface)] text-[var(--app-ink)] shadow-xs'
+                      : 'text-[var(--app-ink-muted)] hover:text-[var(--app-ink)]'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <div className="inline-flex items-center rounded-lg bg-[var(--app-surface-muted)] p-0.5 border border-[var(--app-border)]">
+              {(hasLegacyNtp ? (['all', 'JHS', 'SHS', 'NTP'] as const) : (['all', 'JHS', 'SHS'] as const)).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDeptFilter(d)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    deptFilter === d
+                      ? 'bg-[var(--app-surface)] text-[var(--app-ink)] shadow-xs'
+                      : 'text-[var(--app-ink-muted)] hover:text-[var(--app-ink)]'
+                  }`}
+                >
+                  {d === 'all' ? 'All Depts' : d}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -271,6 +300,7 @@ export function DataSetView({
                 <th className="px-3 py-2.5">Tab</th>
                 <th className="px-3 py-2.5">Emp. No.</th>
                 <th className="px-3 py-2.5">Position Title</th>
+                <th className="px-3 py-2.5">Classification</th>
                 <th className="px-3 py-2.5">Dept.</th>
                 <th className="px-3 py-2.5 whitespace-nowrap">Form 7 Sheet</th>
                 <th className="px-3 py-2.5 text-right">Monthly Salary</th>
@@ -299,20 +329,40 @@ export function DataSetView({
                   </td>
                   <td className="px-3 py-2.5 text-[var(--app-ink-secondary)] whitespace-nowrap">
                     <div className="text-[var(--app-ink)]">{emp.positionTitle}</div>
-                    <div className="text-[10px] text-[var(--app-ink-muted)]">
+                    {(emp.gender && emp.gender !== 'unspecified') ||
+                    (emp.civilStatus && emp.civilStatus !== 'unspecified') ||
+                    emp.isSoloParent ? (
+                      <div className="text-[10px] text-[var(--app-ink-muted)]">
+                        {[
+                          emp.gender && emp.gender !== 'unspecified'
+                            ? emp.gender === 'female'
+                              ? 'Female'
+                              : 'Male'
+                            : '',
+                          emp.civilStatus && emp.civilStatus !== 'unspecified'
+                            ? emp.civilStatus.charAt(0).toUpperCase() + emp.civilStatus.slice(1)
+                            : '',
+                          emp.isSoloParent ? 'Solo Parent' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="px-3 py-2.5 whitespace-nowrap">
+                    <span
+                      className={`inline-block rounded px-2 py-0.5 text-[11px] font-medium ${
+                        resolvePersonnelCategory(emp) === 'non_teaching'
+                          ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
+                          : 'bg-teal-50 text-teal-800 dark:bg-teal-950/50 dark:text-teal-200'
+                      }`}
+                    >
                       {resolvePersonnelCategory(emp) === 'non_teaching'
                         ? 'Non-Teaching'
                         : 'Teaching'}
-                      {emp.gender && emp.gender !== 'unspecified'
-                        ? ` · ${emp.gender === 'female' ? 'F' : 'M'}`
-                        : ''}
-                      {emp.civilStatus && emp.civilStatus !== 'unspecified'
-                        ? ` · ${emp.civilStatus.charAt(0).toUpperCase() + emp.civilStatus.slice(1)}`
-                        : ''}
-                      {emp.isSoloParent ? ' · Solo Parent' : ''}
-                    </div>
+                    </span>
                   </td>
-                  <td className="px-3 py-2.5 text-[var(--app-ink-secondary)] whitespace-nowrap">
+                  <td className="px-3 py-2.5 font-medium text-[var(--app-ink-secondary)] whitespace-nowrap">
                     {emp.department}
                   </td>
                   <td className="px-3 py-2.5 font-mono font-medium text-teal-800 dark:text-teal-300 whitespace-nowrap">
@@ -380,7 +430,7 @@ export function DataSetView({
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={11} className="px-4 py-12 text-center text-sm text-[var(--app-ink-muted)]">
+                  <td colSpan={12} className="px-4 py-12 text-center text-sm text-[var(--app-ink-muted)]">
                     {employees.length === 0 ? (
                       <div className="flex flex-col items-center">
                         <div className="text-sm font-semibold text-[var(--app-ink)]">
@@ -485,7 +535,23 @@ export function DataSetView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Department</label>
+                  <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Classification</label>
+                  <select
+                    value={resolvePersonnelCategory(editing)}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        personnelCategory: e.target.value as PersonnelCategory,
+                      })
+                    }
+                    className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+                  >
+                    <option value="teaching">Teaching (PVP / VSC)</option>
+                    <option value="non_teaching">Non-Teaching (VL / SL / SPL)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Dept.</label>
                   <select
                     value={editing.department}
                     onChange={(e) => {
@@ -504,7 +570,7 @@ export function DataSetView({
                   >
                     <option value="JHS">JHS</option>
                     <option value="SHS">SHS</option>
-                    <option value="NTP">NTP</option>
+                    {editing.department === 'NTP' && <option value="NTP">NTP (Legacy)</option>}
                   </select>
                 </div>
                 <div>
@@ -557,7 +623,17 @@ export function DataSetView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Email</label>
+                  <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">DOB</label>
+                  <input
+                    type="text"
+                    placeholder="MM/DD/YYYY"
+                    value={editing.dob}
+                    onChange={(e) => setEditing({ ...editing, dob: e.target.value })}
+                    className="mt-1 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3 py-1.5 font-mono text-sm text-[var(--app-ink)] focus:border-teal-600 focus:bg-[var(--app-surface)] focus:outline-none dark:focus:border-teal-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--app-ink-secondary)]">Email Address</label>
                   <input
                     type="email"
                     value={editing.email}
@@ -567,7 +643,7 @@ export function DataSetView({
                 </div>
               </div>
 
-              {/* CSC Leave Profile (Teaching vs Non-Teaching, Gender, Civil Status, Solo Parent) */}
+              {/* CSC Leave Profile (Sex, Civil Status, Solo Parent & Credits) */}
               <div className="rounded-md border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-4">
                 <div className="text-xs font-semibold text-[var(--app-ink)]">
                   CSC Leave Profile
@@ -575,28 +651,10 @@ export function DataSetView({
                 <div className="text-[11px] text-[var(--app-ink-muted)]">
                   Filters eligible Civil Service &amp; DepEd leave options on this employee&apos;s worksheet.
                 </div>
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="block text-[11px] font-medium text-[var(--app-ink-secondary)]">
-                      Personnel Category
-                    </label>
-                    <select
-                      value={resolvePersonnelCategory(editing)}
-                      onChange={(e) =>
-                        setEditing({
-                          ...editing,
-                          personnelCategory: e.target.value as PersonnelCategory,
-                        })
-                      }
-                      className="mt-1 w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 text-xs text-[var(--app-ink)] focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
-                    >
-                      <option value="teaching">Teaching (PVP / VSC)</option>
-                      <option value="non_teaching">Non-Teaching (VL / SL / SPL)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-[var(--app-ink-secondary)]">
-                      Gender
+                      Sex
                     </label>
                     <select
                       value={editing.gender || 'unspecified'}

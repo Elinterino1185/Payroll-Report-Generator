@@ -185,7 +185,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Step 2 — Type your employees starting at Row 5',
             detail:
-              'Put each person’s Name (LAST, FIRST M.), Employee Number, Position (e.g., Teacher I), Department (JHS, SHS, or NTP), Basic Monthly Salary, Birthday, Email, and Monday–Friday work hours. Email columns are detected automatically even if you rearrange columns. Save the Excel file.',
+              'Put each person’s Name (LAST, FIRST M.), Employee Number, Position Title, Classification (Teaching or Non-Teaching), Dept. (JHS or SHS), Basic Monthly Salary, DOB, Sex, Civil Status, Email Address, and Monday–Friday work hours. Both Teaching and Non-Teaching personnel belong to either JHS or SHS so they route to the right payroll and transmittal sheet automatically. Save the Excel file.',
           },
           {
             lead: 'Step 3 — Upload the file into the app',
@@ -213,9 +213,9 @@ const MANUAL_SECTIONS: ManualSection[] = [
               'If a staff member is marked FLEX or Flextime, arriving anytime from 7:00 AM to 9:00 AM is NOT late. Their required time-out simply shifts to 9 hours after they arrived (for example, in at 8:15 AM means out at 5:15 PM).',
           },
           {
-            lead: 'Teaching vs. Non-Teaching & Personal Info',
+            lead: 'Classification (Teaching vs. Non-Teaching) & Personal Info',
             detail:
-              'Choosing whether a person is Teaching or Non-Teaching (plus Gender, Civil Status, and Solo Parent) helps the app show only the CSC leave types they are allowed to take.',
+              'Setting Classification to Teaching or Non-Teaching—along with Sex, Civil Status, and optional Solo Parent—automatically determines eligible CSC leave options while Dept. (JHS or SHS) assigns the employee to the right Form 7 and MPWRS sheet.',
           },
           {
             lead: 'Leave / Service Credits (VSC & VL/SL)',
@@ -365,6 +365,11 @@ const MANUAL_SECTIONS: ManualSection[] = [
             lead: 'Editing rows safely with the per-row Edit button',
             detail:
               'To prevent accidental changes, every workday row is locked as read-only by default. Click the Edit button on the right side of a row to unlock its AM IN, AM OUT, PM IN, PM OUT times, Type dropdown, and Remarks field. Click Done (or press Enter) to keep your changes, or click Cancel (or press Esc) to revert that row back to how it started. The Action column is automatically hidden when printing.',
+          },
+          {
+            lead: 'Adjust table zoom for any monitor or laptop screen',
+            detail:
+              'Use the Zoom bar above the Daily Time Record grid (−, slider, +, or 75% / 85% / 100% / 115% presets) to shrink or enlarge the worksheet to fit your screen cleanly without horizontal scrolling. Your zoom choice stays saved automatically while printed copies always render at 100%.',
           },
           {
             lead: 'Handy shortcut buttons at the top',

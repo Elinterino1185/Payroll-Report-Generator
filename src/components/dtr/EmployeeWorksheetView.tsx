@@ -15,6 +15,8 @@ import {
   Trash2,
   Undo2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   ComputedDayResult,
@@ -106,6 +108,26 @@ const WEEKDAY_COLS: { key: WeekdayKey; short: string }[] = [
   { key: 'fri', short: 'Fri' },
 ];
 
+const WORKSHEET_ZOOM_STORAGE_KEY = 'prg_worksheet_table_zoom';
+
+const WORKSHEET_ZOOM_LEVELS: { pct: number; cls: string }[] = [
+  { pct: 70, cls: '[zoom:0.7] print:[zoom:1]' },
+  { pct: 75, cls: '[zoom:0.75] print:[zoom:1]' },
+  { pct: 80, cls: '[zoom:0.8] print:[zoom:1]' },
+  { pct: 85, cls: '[zoom:0.85] print:[zoom:1]' },
+  { pct: 90, cls: '[zoom:0.9] print:[zoom:1]' },
+  { pct: 95, cls: '[zoom:0.95] print:[zoom:1]' },
+  { pct: 100, cls: '[zoom:1] print:[zoom:1]' },
+  { pct: 105, cls: '[zoom:1.05] print:[zoom:1]' },
+  { pct: 110, cls: '[zoom:1.1] print:[zoom:1]' },
+  { pct: 115, cls: '[zoom:1.15] print:[zoom:1]' },
+  { pct: 120, cls: '[zoom:1.2] print:[zoom:1]' },
+  { pct: 125, cls: '[zoom:1.25] print:[zoom:1]' },
+  { pct: 130, cls: '[zoom:1.3] print:[zoom:1]' },
+];
+
+const WORKSHEET_ZOOM_PRESETS = [75, 85, 100, 115];
+
 function buildAutoSummaryText(active: ComputedEmployeeSummary): string {
   const parts: string[] = [];
   if (active.totalAbsentDaysCount > 0) {
@@ -176,6 +198,15 @@ export function EmployeeWorksheetView({
 }: EmployeeWorksheetViewProps) {
   const [editingRowDay, setEditingRowDay] = useState<number | null>(null);
   const [showActualDtrPreview, setShowActualDtrPreview] = useState(false);
+  const [tableZoomPct, setTableZoomPct] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(WORKSHEET_ZOOM_STORAGE_KEY));
+      if (WORKSHEET_ZOOM_LEVELS.some((z) => z.pct === saved)) return saved;
+    } catch {
+      // Ignore storage failures
+    }
+    return 100;
+  });
   const [isImporting, setIsImporting] = useState(false);
   const [importingFileName, setImportingFileName] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
@@ -234,6 +265,15 @@ export function EmployeeWorksheetView({
       window.removeEventListener('scroll', handleScroll, true);
     };
   }, [openTypeMenu]);
+
+  // Persist worksheet zoom preference across sessions
+  useEffect(() => {
+    try {
+      localStorage.setItem(WORKSHEET_ZOOM_STORAGE_KEY, String(tableZoomPct));
+    } catch {
+      // Ignore storage failures
+    }
+  }, [tableZoomPct]);
 
   // Reset row editing lock whenever employee or period changes
   useEffect(() => {
@@ -1144,9 +1184,92 @@ export function EmployeeWorksheetView({
       </div>
 
       {/* Main Excel-style Days 1..31 Actual DTR vs DataSet Schedule Grid */}
+      {(() => {
+        const zoomIndex = Math.max(
+          0,
+          WORKSHEET_ZOOM_LEVELS.findIndex((z) => z.pct === tableZoomPct)
+        );
+        const currentZoomObj = WORKSHEET_ZOOM_LEVELS[zoomIndex] || WORKSHEET_ZOOM_LEVELS[6];
+        const stepZoom = (delta: number) => {
+          const next = WORKSHEET_ZOOM_LEVELS[Math.min(WORKSHEET_ZOOM_LEVELS.length - 1, Math.max(0, zoomIndex + delta))];
+          if (next) setTableZoomPct(next.pct);
+        };
+
+        return (
       <div className="overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)]">
+        {/* Per-screen Worksheet Zoom Bar */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[var(--app-border)] bg-[var(--app-surface-muted)] px-3.5 py-2">
+          <div className="text-[11px] font-semibold text-[var(--app-ink-secondary)]">
+            Daily Time Record Grid ·{' '}
+            <span className="text-[var(--app-ink)]">{active.employee.name}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="hidden sm:inline-flex items-center overflow-hidden rounded-md border border-[var(--app-border)] bg-[var(--app-surface)]">
+              {WORKSHEET_ZOOM_PRESETS.map((preset, idx) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setTableZoomPct(preset)}
+                  title={`Set worksheet zoom to ${preset}%`}
+                  className={`px-2 py-0.5 font-mono text-[10.5px] font-medium tabular-nums transition-colors ${
+                    idx > 0 ? 'border-l border-[var(--app-border)]' : ''
+                  } ${
+                    tableZoomPct === preset
+                      ? 'bg-teal-700 font-semibold text-white dark:bg-teal-600'
+                      : 'text-[var(--app-ink-secondary)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)]'
+                  }`}
+                >
+                  {preset}%
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 rounded-md border border-[var(--app-border)] bg-[var(--app-surface)] px-1.5 py-0.5">
+              <button
+                type="button"
+                onClick={() => stepZoom(-1)}
+                disabled={zoomIndex <= 0}
+                title="Zoom out worksheet table"
+                aria-label="Zoom out worksheet"
+                className="rounded p-0.5 text-[var(--app-ink-secondary)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)] disabled:opacity-40"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <input
+                type="range"
+                min={70}
+                max={130}
+                step={5}
+                value={tableZoomPct}
+                aria-label="Worksheet zoom level"
+                onChange={(e) => setTableZoomPct(Number(e.target.value))}
+                className="h-1.5 w-20 cursor-pointer accent-teal-700 dark:accent-teal-400"
+              />
+              <button
+                type="button"
+                onClick={() => stepZoom(1)}
+                disabled={zoomIndex >= WORKSHEET_ZOOM_LEVELS.length - 1}
+                title="Zoom in worksheet table"
+                aria-label="Zoom in worksheet"
+                className="rounded p-0.5 text-[var(--app-ink-secondary)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)] disabled:opacity-40"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTableZoomPct(100)}
+                title="Reset worksheet zoom to 100%"
+                className="border-l border-[var(--app-border)] pl-1.5 font-mono text-[10.5px] font-semibold text-[var(--app-ink)] tabular-nums hover:text-teal-700 dark:hover:text-teal-300"
+              >
+                {tableZoomPct}%
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
+          <table className={`w-full border-collapse text-left text-xs ${currentZoomObj.cls}`}>
             <thead>
               <tr className="border-b border-[var(--app-border)] bg-[var(--app-surface-muted)] text-center text-[11px] font-bold text-[var(--app-ink)]">
                 <th rowSpan={2} className="border-r border-[var(--app-border)] bg-sky-100/80 px-1.5 py-2 whitespace-nowrap dark:bg-sky-950/55 dark:text-sky-100">
@@ -1650,6 +1773,8 @@ export function EmployeeWorksheetView({
           </span>
         </div>
       </div>
+        );
+      })()}
 
       {/* Floating Type dropdown menu with branching CSC Leave submenu */}
       {openTypeMenu && (() => {

@@ -25,9 +25,11 @@ import {
   Department,
   DtrAppSection,
   ParsedDtrRecordFromApi,
+  PersonnelCategory,
   ReportHistorySnapshot,
   SchoolSettings,
 } from '../../types/dtr';
+import { resolvePersonnelCategory } from '../../utils/cscLeaveRules';
 import {
   formatDHM,
   formatPHP,
@@ -181,9 +183,10 @@ export function DashboardView({
   const [uploadModalCountLabel, setUploadModalCountLabel] = useState('');
   const [uploadModalSummary, setUploadModalSummary] = useState<UploadModalSummary | null>(null);
 
-  // Table search & department filter
+  // Table search, department & classification filter
   const [searchQuery, setSearchQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState<'all' | Department>('all');
+  const [classFilter, setClassFilter] = useState<'all' | PersonnelCategory>('all');
 
   // DataSet dropzone state
   const dataSetDropRef = useRef<HTMLInputElement>(null);
@@ -222,6 +225,9 @@ export function DashboardView({
   const jhsCount = summaries.filter((s) => s.employee.department === 'JHS').length;
   const shsCount = summaries.filter((s) => s.employee.department === 'SHS').length;
   const ntpCount = summaries.filter((s) => s.employee.department === 'NTP').length;
+  const nonTeachingCount = summaries.filter(
+    (s) => resolvePersonnelCategory(s.employee) === 'non_teaching'
+  ).length;
   const emailableCount = summaries.filter((s) =>
     isValidEmailAddress(s.employee.email)
   ).length;
@@ -230,6 +236,9 @@ export function DashboardView({
     const q = searchQuery.trim().toLowerCase();
     return summaries.filter((s) => {
       if (deptFilter !== 'all' && s.employee.department !== deptFilter) return false;
+      if (classFilter !== 'all' && resolvePersonnelCategory(s.employee) !== classFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         s.employee.name.toLowerCase().includes(q) ||
@@ -238,7 +247,7 @@ export function DashboardView({
         s.employee.empNo.toLowerCase().includes(q)
       );
     });
-  }, [summaries, searchQuery, deptFilter]);
+  }, [summaries, searchQuery, deptFilter, classFilter]);
 
   const handleDataSetDrop = async (fileList: FileList | File[]) => {
     const file = Array.from(fileList).find((f) =>
@@ -715,7 +724,8 @@ export function DashboardView({
             {summaries.length}
           </div>
           <div className="mt-2 text-xs text-[var(--app-ink-muted)] tabular-nums">
-            {jhsCount} JHS · {shsCount} SHS · {ntpCount} NTP
+            {jhsCount} JHS · {shsCount} SHS
+            {ntpCount > 0 ? ` · ${ntpCount} NTP` : ` · ${nonTeachingCount} Non-Teaching`}
           </div>
         </div>
 
@@ -1202,7 +1212,27 @@ export function DashboardView({
                   />
                 </div>
                 <div className="inline-flex items-center rounded-lg bg-[var(--app-surface-muted)] p-0.5">
-                  {(['all', 'JHS', 'SHS', 'NTP'] as const).map((d) => (
+                  {([
+                    { id: 'all', label: 'All' },
+                    { id: 'teaching', label: 'Teaching' },
+                    { id: 'non_teaching', label: 'Non-Teaching' },
+                  ] as const).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setClassFilter(c.id)}
+                      className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        classFilter === c.id
+                          ? 'bg-[var(--app-surface)] text-[var(--app-ink)] shadow-xs'
+                          : 'text-[var(--app-ink-muted)] hover:text-[var(--app-ink)]'
+                      }`}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="inline-flex items-center rounded-lg bg-[var(--app-surface-muted)] p-0.5">
+                  {(ntpCount > 0 ? (['all', 'JHS', 'SHS', 'NTP'] as const) : (['all', 'JHS', 'SHS'] as const)).map((d) => (
                     <button
                       key={d}
                       type="button"
@@ -1272,7 +1302,11 @@ export function DashboardView({
                           {s.employee.name}
                         </div>
                         <div className="text-[11px] text-[var(--app-ink-muted)]">
-                          {s.employee.positionTitle} · {s.employee.sheetTabName}
+                          {s.employee.positionTitle} ·{' '}
+                          {resolvePersonnelCategory(s.employee) === 'non_teaching'
+                            ? 'Non-Teaching'
+                            : 'Teaching'}{' '}
+                          · {s.employee.sheetTabName}
                         </div>
                       </td>
                       <td className="px-3 py-3 font-medium text-[var(--app-ink-secondary)] whitespace-nowrap">

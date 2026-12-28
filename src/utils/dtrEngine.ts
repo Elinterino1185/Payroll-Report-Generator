@@ -114,17 +114,17 @@ export function resolvePayrollGroup(employee: {
   const upperName = (employee.name || '').toUpperCase();
   const upperPos = (employee.positionTitle || '').toUpperCase();
 
+  if (employee.payrollGroup === 'SHS' || employee.payrollGroup === 'JHS') {
+    return employee.payrollGroup;
+  }
+  if (employee.department === 'SHS') return 'SHS';
+  if (employee.department === 'JHS') return 'JHS';
   if (upperName.includes('IBARRIENTOS')) {
     return 'JHS';
   }
   if (upperName.includes('INTERINO')) {
     return 'SHS';
   }
-  if (employee.payrollGroup === 'SHS' || employee.payrollGroup === 'JHS') {
-    return employee.payrollGroup;
-  }
-  if (employee.department === 'SHS') return 'SHS';
-  if (employee.department === 'JHS') return 'JHS';
   if (upperPos.includes('ADMIN') && !upperPos.includes('PRINCIPAL')) {
     return 'SHS';
   }
