@@ -282,9 +282,9 @@ const MANUAL_SECTIONS: ManualSection[] = [
         heading: 'What If Your DTR Is a Scanned PDF or Camera Photo?',
         points: [
           {
-            lead: 'Turn on Online Mode for photos & scans',
+            lead: 'Built-in Offline OCR works automatically on any PC',
             detail:
-              'If a DTR file is a picture (PNG/JPG) or a paper scan where you cannot highlight the text with your mouse, switch the bottom-left toggle to Online Mode so the app can read the numbers from the image.',
+              'If a DTR file is a scanned/image PDF or picture (PNG/JPG) where text cannot be highlighted, the app automatically uses its built-in offline OCR reader—no internet connection or extra API setup required on any PC. Switching to Online Mode is optional for blurry camera photos.',
           },
           {
             lead: 'Double-check before saving',
@@ -761,9 +761,9 @@ const MANUAL_SECTIONS: ManualSection[] = [
         heading: 'Everyday Fixes',
         points: [
           {
-            lead: 'A scanned PDF or photo did not read offline',
+            lead: 'A scanned PDF or blurry camera photo was skipped',
             detail:
-              'Normal digital PDFs work offline. If your DTR is a camera photo or paper scan, switch to Online Mode at the bottom-left and try uploading it again.',
+              'Digital and scanned PDFs work automatically offline on every PC without any API setup. If a dim or skewed smartphone photo had trouble reading, try uploading a clearer image or switch to Online Mode.',
           },
           {
             lead: 'Temporary connection error during a large upload',

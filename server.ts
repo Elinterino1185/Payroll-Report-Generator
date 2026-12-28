@@ -1569,8 +1569,8 @@ app.post('/api/parse-dtr', requireAdminAuth, largeJsonParser, async (req: Reques
       const isDesktop = Boolean(process.env.APP_DATA_DIR);
       res.status(503).json({
         error: isDesktop
-          ? 'Scanned/image DTR OCR needs a GEMINI_API_KEY on this PC. Text-based PDFs parse offline automatically. To scan photo or image-only PDFs, add GEMINI_API_KEY to your app data .env file and restart, or use the published web app.'
-          : 'Server Gemini API key is not configured. Check your Settings > Secrets panel.',
+          ? 'Cloud OCR is not active on this PC; built-in offline OCR will be used automatically.'
+          : 'Cloud OCR is temporarily unavailable.',
       });
       return;
     }

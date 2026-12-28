@@ -47,8 +47,23 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,mjs}'],
+          globIgnores: ['tesseract/**'],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
+            {
+              urlPattern: /^\/tesseract\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'tesseract-local-cache',
+                expiration: {
+                  maxEntries: 12,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -84,6 +99,79 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      // Serve & bundle local Tesseract.js worker, WASM cores, and English traineddata
+      // so scanned/image DTR OCR works on every PC without internet or GEMINI_API_KEY.
+      {
+        name: 'local-tesseract-assets',
+        configureServer(server) {
+          const assetMap: Record<string, { file: string; type: string }> = {
+            '/tesseract/worker.min.js': {
+              file: path.resolve(__dirname, 'node_modules/tesseract.js/dist/worker.min.js'),
+              type: 'application/javascript; charset=utf-8',
+            },
+            '/tesseract/tesseract-core-lstm.wasm.js': {
+              file: path.resolve(__dirname, 'node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js'),
+              type: 'application/javascript; charset=utf-8',
+            },
+            '/tesseract/tesseract-core-simd-lstm.wasm.js': {
+              file: path.resolve(__dirname, 'node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js'),
+              type: 'application/javascript; charset=utf-8',
+            },
+            '/tesseract/tesseract-core-relaxedsimd-lstm.wasm.js': {
+              file: path.resolve(__dirname, 'node_modules/tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js'),
+              type: 'application/javascript; charset=utf-8',
+            },
+            '/tesseract/lang/eng.traineddata.gz': {
+              file: path.resolve(__dirname, 'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'),
+              type: 'application/gzip',
+            },
+          };
+          server.middlewares.use((req, res, next) => {
+            const reqPath = (req.url || '').split('?')[0];
+            const hit = assetMap[reqPath];
+            if (!hit || !fs.existsSync(hit.file)) {
+              next();
+              return;
+            }
+            res.setHeader('Content-Type', hit.type);
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+            fs.createReadStream(hit.file).pipe(res);
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distTesseract = path.resolve(__dirname, 'dist/tesseract');
+          const distLang = path.join(distTesseract, 'lang');
+          fs.mkdirSync(distLang, { recursive: true });
+          const copies: [string, string][] = [
+            [
+              path.resolve(__dirname, 'node_modules/tesseract.js/dist/worker.min.js'),
+              path.join(distTesseract, 'worker.min.js'),
+            ],
+            [
+              path.resolve(__dirname, 'node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js'),
+              path.join(distTesseract, 'tesseract-core-lstm.wasm.js'),
+            ],
+            [
+              path.resolve(__dirname, 'node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js'),
+              path.join(distTesseract, 'tesseract-core-simd-lstm.wasm.js'),
+            ],
+            [
+              path.resolve(__dirname, 'node_modules/tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js'),
+              path.join(distTesseract, 'tesseract-core-relaxedsimd-lstm.wasm.js'),
+            ],
+            [
+              path.resolve(__dirname, 'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'),
+              path.join(distLang, 'eng.traineddata.gz'),
+            ],
+          ];
+          for (const [src, dest] of copies) {
+            if (fs.existsSync(src)) {
+              fs.copyFileSync(src, dest);
+            }
+          }
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

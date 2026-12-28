@@ -149,6 +149,28 @@ export function deduplicateSelectedFiles(files: File[]): {
   return { uniqueFiles, duplicateFiles };
 }
 
+let cachedCloudOcrAvailable: boolean | null = null;
+let cachedCloudOcrAt = 0;
+
+async function isServerCloudOcrAvailable(): Promise<boolean> {
+  const now = Date.now();
+  if (cachedCloudOcrAvailable !== null && now - cachedCloudOcrAt < 60_000) {
+    return cachedCloudOcrAvailable;
+  }
+  try {
+    const res = await fetch('/api/app/version');
+    if (res.ok) {
+      const data = (await res.json()) as { cloudOcrAvailable?: boolean };
+      cachedCloudOcrAvailable = Boolean(data?.cloudOcrAvailable);
+      cachedCloudOcrAt = now;
+      return cachedCloudOcrAvailable;
+    }
+  } catch {
+    // Ignore transient network check errors
+  }
+  return false;
+}
+
 export async function parseDtrFilesBatch(
   files: File[],
   options: {
@@ -163,8 +185,9 @@ export async function parseDtrFilesBatch(
 ): Promise<DtrBatchParseItem[]> {
   const { safeParseJsonResponse } = await import('./apiResponse');
   const { parseDtrPdfLocallyOffline } = await import('./offlineDtrPdfParser');
-  const concurrency = options.concurrency ?? 4;
   const allowCloudFallback = options.allowCloudFallback !== false;
+  const cloudOcrAvailable = allowCloudFallback ? await isServerCloudOcrAvailable() : false;
+  const concurrency = options.concurrency ?? 4;
   let completed = 0;
   const total = files.length;
 
@@ -176,8 +199,7 @@ export async function parseDtrFilesBatch(
 
       const sourceFileDataUrl = await readFileAsDataUrl(file).catch(() => undefined);
 
-      // 1. Offline-first path: try deterministic local PDF text extraction first (no internet needed)
-      let hadSelectableText = false;
+      // 1. Offline-first path: try deterministic local PDF text extraction first (instant, zero OCR needed)
       let localParseError: string | null = null;
       if (isPdf) {
         try {
@@ -186,7 +208,6 @@ export async function parseDtrFilesBatch(
             options.defaultMonth,
             options.defaultYear
           );
-          hadSelectableText = localParsed.hasSelectableText;
           const usableRecords = localParsed.records.filter(
             (rec) => Array.isArray(rec.entries) && rec.entries.length > 0
           );
@@ -201,68 +222,80 @@ export async function parseDtrFilesBatch(
           }
         } catch (localErr) {
           localParseError = localErr instanceof Error ? localErr.message : String(localErr);
-          // Fall through to cloud scanner if online
         }
       }
 
-      // 2. If offline or cloud fallback disabled, explain clearly without making a network call
-      if (!allowCloudFallback) {
-        result = {
-          ok: false,
-          fileName: file.name,
-          records: [],
-          error: isPdf
-            ? hadSelectableText
-              ? 'Offline Mode is active and no readable Form 48 punch rows were detected locally. Switch to Online Mode to try cloud scanning.'
-              : localParseError
-              ? `Could not read PDF locally (${localParseError}).`
-              : 'Offline Mode is active and this PDF appears to be a scanned image (no selectable text). Switch to Online Mode to scan image/photo DTRs.'
-            : 'Offline Mode is active. Switch to Online Mode to scan photo/image DTRs; text-based PDFs work offline.',
-        };
-        options.onItemComplete?.(result, index);
-        return result;
-      }
+      // 2. If server cloud OCR is configured & Online Mode is active, use /api/parse-dtr first
+      if (allowCloudFallback && cloudOcrAvailable) {
+        try {
+          const { base64, mimeType } = await prepareDtrFilePayload(file);
+          const res = await authFetch('/api/parse-dtr', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fileBase64: base64,
+              mimeType,
+              fileName: file.name,
+              defaultMonth: options.defaultMonth,
+              defaultYear: options.defaultYear,
+            }),
+          });
 
-      // 3. Online cloud OCR fallback for scanned PDFs and photo/image DTRs
-      const { base64, mimeType } = await prepareDtrFilePayload(file);
-      const res = await authFetch('/api/parse-dtr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileBase64: base64,
-          mimeType,
-          fileName: file.name,
-          defaultMonth: options.defaultMonth,
-          defaultYear: options.defaultYear,
-        }),
-      });
+          const payload = await safeParseJsonResponse<{
+            error?: string;
+            records?: DtrBatchParseItem['records'];
+          }>(res, file.name);
 
-      const payload = await safeParseJsonResponse<{
-        error?: string;
-        records?: DtrBatchParseItem['records'];
-      }>(res, file.name);
-
-      if (!res.ok) {
-        let errorText = payload.error || `Failed to parse ${file.name}`;
-        if (res.status === 503 && isPdf && !hadSelectableText && !localParseError) {
-          errorText = `Scanned/image PDF (no selectable text). ${errorText}`;
-        } else if (res.status === 503 && localParseError) {
-          errorText = `Local PDF reader failed (${localParseError}). ${errorText}`;
+          if (res.ok && Array.isArray(payload.records) && payload.records.length > 0) {
+            result = {
+              ok: true,
+              fileName: file.name,
+              records: payload.records.map((rec) => ({ ...rec, sourceFileDataUrl })),
+            };
+            options.onItemComplete?.(result, index);
+            return result;
+          }
+          if (res.status === 503) {
+            cachedCloudOcrAvailable = false;
+            cachedCloudOcrAt = Date.now();
+          }
+        } catch {
+          // Fall through cleanly to built-in local OCR
         }
-        result = {
-          ok: false,
-          fileName: file.name,
-          records: [],
-          error: errorText,
-        };
-      } else {
-        const payloadRecords = payload.records || [];
-        result = {
-          ok: true,
-          fileName: file.name,
-          records: payloadRecords.map((rec) => ({ ...rec, sourceFileDataUrl })),
-        };
       }
+
+      // 3. Keyless built-in local OCR fallback (works offline & on every PC with no API key)
+      try {
+        const { parseDtrFileWithLocalOcr } = await import('./offlineDtrOcrParser');
+        const ocrRecords = await parseDtrFileWithLocalOcr(
+          file,
+          options.defaultMonth,
+          options.defaultYear
+        );
+        const usableOcrRecords = ocrRecords.filter(
+          (rec) => Array.isArray(rec.entries) && rec.entries.length > 0
+        );
+        if (usableOcrRecords.length > 0) {
+          result = {
+            ok: true,
+            fileName: file.name,
+            records: usableOcrRecords.map((rec) => ({ ...rec, sourceFileDataUrl })),
+          };
+          options.onItemComplete?.(result, index);
+          return result;
+        }
+      } catch (ocrErr) {
+        localParseError = ocrErr instanceof Error ? ocrErr.message : String(ocrErr);
+      }
+
+      result = {
+        ok: false,
+        fileName: file.name,
+        records: [],
+        error: localParseError
+          ? `Could not read DTR rows from ${file.name} (${localParseError}).`
+          : `No readable Form 48 punch rows were detected in ${file.name}.`,
+      };
     } catch (err) {
       result = {
         ok: false,

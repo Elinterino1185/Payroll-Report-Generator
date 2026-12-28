@@ -623,7 +623,7 @@ export function ImportDtrView({
             <div className="flex items-start gap-2">
               <WifiOff className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                <strong>Offline Mode:</strong> Text-based PDF DTRs parse directly on your device with no internet. Switch to Online Mode only if scanning photos or image-only PDFs.
+                <strong>Offline Mode:</strong> Text-based PDFs and scanned/image DTRs both parse directly on this PC with no internet or API key required. Switch to Online Mode anytime to use optional cloud OCR or email staff.
               </span>
             </div>
             {onSwitchOnline && (

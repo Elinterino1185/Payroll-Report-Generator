@@ -40,7 +40,7 @@ export const MANUAL_VISUAL_SPECS: Record<string, ManualVisualSpec> = {
     caption: 'Import PDF DTRs screen — auto-selects Month & Year, loads matched roster employees, and skips non-roster files.',
     callouts: [
       { num: 1, label: 'Auto-Selected Month & Year', desc: 'Reads Month & Year from each DTR header (or filename like November 2026) and switches view automatically.' },
-      { num: 2, label: 'Drag & Drop DTR Files', desc: 'Digital PDFs work offline. Turn on Online Mode if uploading camera photos or paper scans.' },
+      { num: 2, label: 'Drag & Drop DTR Files', desc: 'Both digital and scanned PDFs parse offline automatically on any PC without API setup.' },
       { num: 3, label: 'Loaded Roster Match', desc: 'Handles device IDs like (3)/(67), MA. vs MARIA, and saves matches straight to their worksheet.' },
       { num: 4, label: 'Non-Roster Auto-Skipped', desc: 'Files for people not in your DataSet roster are listed under Disregarded and never loaded.' },
     ],

@@ -1083,7 +1083,7 @@ export function SettingsView({
                     ? 'Standalone App Installed (Browser-free)'
                     : 'Web / Installable Standalone App'}
                 </strong>
-                . Work completely offline for DataSet imports, text-based PDF DTRs, worksheets, Form 7, MPWRS, Transmittals, and Excel/PDF downloads. Switch to Online Mode when emailing employees, scanning photos/image DTRs, or updating the software.
+                . Work completely offline for DataSet imports, digital and scanned/image PDF DTRs, worksheets, Form 7, MPWRS, Transmittals, and Excel/PDF downloads. Switch to Online Mode when emailing employees or updating the software.
               </p>
             </div>
           </div>
