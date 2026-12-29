@@ -24,6 +24,13 @@ export interface CscLeaveDefinition {
   keywords: string[];
 }
 
+export const CSC_ANNUAL_ENTITLEMENTS = {
+  wellness: 5,          // CSC MC 01 s. 2026 / DepEd DO 002 s. 2026 (All personnel, max 3 consecutive)
+  spl: 3,               // CSC Rule XVI Sec. 21 (Non-Teaching only, non-cumulative)
+  soloParent: 7,        // RA 8972 / RA 11861 (Solo Parent ID holders only, non-cumulative)
+  forcedLeaveMinVl: 10, // CSC Rule XVI Sec. 25 (Mandatory 5-day FL if ≥10 VL credits)
+} as const;
+
 export const CSC_LEAVE_TYPES: CscLeaveDefinition[] = [
   {
     id: 'sl_paid',
@@ -112,7 +119,7 @@ export const CSC_LEAVE_TYPES: CscLeaveDefinition[] = [
     gender: 'all',
     civilStatus: 'all',
     withPay: true,
-    ruleHint: '3 days/yr non-cumulative — Non-Teaching only',
+    ruleHint: '3 days/yr non-cumulative, non-monetizable, separate from VL/SL — Non-Teaching only (CSC Rule XVI Sec. 21)',
     keywords: ['SPECIAL PRIVILEGE LEAVE', 'SPL'],
   },
   {
@@ -124,7 +131,7 @@ export const CSC_LEAVE_TYPES: CscLeaveDefinition[] = [
     gender: 'all',
     civilStatus: 'all',
     withPay: true,
-    ruleHint: '5 days/yr mandatory if ≥10 VL credits — Non-Teaching only',
+    ruleHint: '5 days/yr mandatory if ≥10 VL credits; deducted from VL credits — Non-Teaching only (CSC Rule XVI Sec. 25)',
     keywords: ['FORCED LEAVE', 'MANDATORY LEAVE'],
   },
   {
@@ -179,7 +186,7 @@ export const CSC_LEAVE_TYPES: CscLeaveDefinition[] = [
     gender: 'all',
     civilStatus: 'all',
     withPay: true,
-    ruleHint: 'CSC MC 01 s. 2026 / DO 002 s. 2026 — 5 days/yr, max 3 consecutive days',
+    ruleHint: '5 days/yr non-cumulative, non-monetizable, max 3 consecutive days — All personnel (CSC MC 01 s. 2026 / DO 002 s. 2026)',
     keywords: ['WELLNESS LEAVE', 'WELLNESS'],
   },
   {
@@ -263,7 +270,7 @@ export const CSC_LEAVE_TYPES: CscLeaveDefinition[] = [
     gender: 'all',
     civilStatus: 'solo_parent',
     withPay: true,
-    ruleHint: 'Solo Parent ID required — 7 days/yr (RA 8972 / RA 11861)',
+    ruleHint: 'Solo Parent ID required — 7 working days/yr non-cumulative, non-monetizable (RA 8972 / RA 11861)',
     keywords: ['SOLO PARENT LEAVE', 'PARENTAL LEAVE', 'SOLO PARENT', 'SPPL'],
   },
   {

@@ -377,10 +377,28 @@ export function DataSetView({
                         VL: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.vlCredits)}</strong>
                         {' · '}
                         SL: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.slCredits)}</strong>
+                        {' · '}
+                        SPL: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.splCredits ?? 3)}</strong>
+                        {' · '}
+                        WL: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.wellnessCredits ?? 5)}</strong>
+                        {emp.isSoloParent && (
+                          <>
+                            {' · '}
+                            SP: <strong className="text-teal-800 dark:text-teal-300">{formatCreditValue(emp.soloParentCredits ?? 7)}</strong>
+                          </>
+                        )}
                       </span>
                     ) : (
                       <span>
                         VSC: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.vscCredits)}</strong>
+                        {' · '}
+                        WL: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.wellnessCredits ?? 5)}</strong>
+                        {emp.isSoloParent && (
+                          <>
+                            {' · '}
+                            SP: <strong className="text-teal-800 dark:text-teal-300">{formatCreditValue(emp.soloParentCredits ?? 7)}</strong>
+                          </>
+                        )}
                       </span>
                     )}
                   </td>
@@ -705,13 +723,13 @@ export function DataSetView({
                         }
                         className="h-3.5 w-3.5 rounded border-[var(--app-border)] accent-teal-700"
                       />
-                      Solo Parent (RA 8972)
+                      Solo Parent (RA 8972 / RA 11861)
                     </label>
                   </div>
                 </div>
 
-                {/* Leave / Service Credits (Beginning / Available Balance) */}
-                <div className="mt-3 border-t border-[var(--app-border)] pt-3">
+                {/* Leave / Service Credits (CSC Omnibus Rules on Leave) */}
+                <div className="mt-3 border-t border-[var(--app-border)] pt-3 space-y-3">
                   {resolvePersonnelCategory(editing) === 'teaching' ? (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div>
@@ -735,61 +753,210 @@ export function DataSetView({
                           }}
                           className="mt-1 w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
                         />
+                        <p className="mt-1 text-[10px] text-[var(--app-ink-muted)]">
+                          Deducted by Sick Leave With Pay (SL-WP).
+                        </p>
                       </div>
-                      <div className="flex items-end pb-1.5 sm:col-span-2 text-[11px] text-[var(--app-ink-muted)]">
-                        Beginning/available days. Automatically deducted when Sick Leave With Pay is tagged on the worksheet.
+                      <div>
+                        <label className="block text-[11px] font-medium text-[var(--app-ink-secondary)]">
+                          Wellness Leave (WL)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={5}
+                          step="0.5"
+                          placeholder="5 (default)"
+                          value={editing.wellnessCredits ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            const n = Number(raw);
+                            setEditing({
+                              ...editing,
+                              wellnessCredits:
+                                raw !== '' && Number.isFinite(n) && n >= 0 ? n : undefined,
+                            });
+                          }}
+                          className="mt-1 w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
+                        />
+                        <p className="mt-1 text-[10px] text-[var(--app-ink-muted)]">
+                          All personnel · 5d/yr max, non-cumulative (DO 002 s. 2026).
+                        </p>
                       </div>
+                      {editing.isSoloParent ? (
+                        <div>
+                          <label className="block text-[11px] font-medium text-[var(--app-ink-secondary)]">
+                            Solo Parent Leave (SOLO)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={7}
+                            step="0.5"
+                            placeholder="7 (default)"
+                            value={editing.soloParentCredits ?? ''}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              const n = Number(raw);
+                              setEditing({
+                                ...editing,
+                                soloParentCredits:
+                                  raw !== '' && Number.isFinite(n) && n >= 0 ? n : undefined,
+                              });
+                            }}
+                            className="mt-1 w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
+                          />
+                          <p className="mt-1 text-[10px] text-[var(--app-ink-muted)]">
+                            7 working days/yr, non-cumulative (RA 11861).
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="flex items-end pb-1.5 text-[10px] text-[var(--app-ink-muted)]">
+                          Teachers are not entitled to VL, FL, or SPL under CSC Rule XVI. Check Solo Parent above to enable Solo Parent Leave (7d/yr).
+                        </div>
+                      )}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                      <div>
-                        <label className="block text-[11px] font-medium text-[var(--app-ink-secondary)]">
-                          Vacation Leave (VL) Credits
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.25"
-                          placeholder="e.g., 12.5"
-                          value={editing.vlCredits ?? ''}
-                          onChange={(e) => {
-                            const raw = e.target.value.trim();
-                            const n = Number(raw);
-                            setEditing({
-                              ...editing,
-                              vlCredits:
-                                raw !== '' && Number.isFinite(n) && n >= 0 ? n : undefined,
-                            });
-                          }}
-                          className="mt-1 w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
-                        />
+                    <>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div>
+                          <label className="block text-[11px] font-medium text-[var(--app-ink-secondary)]">
+                            Vacation Leave (VL) Credits
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.25"
+                            placeholder="e.g., 12.5"
+                            value={editing.vlCredits ?? ''}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              const n = Number(raw);
+                              setEditing({
+                                ...editing,
+                                vlCredits:
+                                  raw !== '' && Number.isFinite(n) && n >= 0 ? n : undefined,
+                              });
+                            }}
+                            className="mt-1 w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
+                          />
+                          <p className="mt-1 text-[10px] text-[var(--app-ink-muted)]">
+                            Deducted by VL-WP and Forced Leave (CSC Rule XVI Sec. 25).
+                          </p>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-[var(--app-ink-secondary)]">
+                            Sick Leave (SL) Credits
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.25"
+                            placeholder="e.g., 15"
+                            value={editing.slCredits ?? ''}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              const n = Number(raw);
+                              setEditing({
+                                ...editing,
+                                slCredits:
+                                  raw !== '' && Number.isFinite(n) && n >= 0 ? n : undefined,
+                              });
+                            }}
+                            className="mt-1 w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
+                          />
+                          <p className="mt-1 text-[10px] text-[var(--app-ink-muted)]">
+                            Deducted by Sick Leave With Pay (SL-WP).
+                          </p>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-[var(--app-ink-secondary)]">
+                            Special Privilege Leave (SPL)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={3}
+                            step="0.5"
+                            placeholder="3 (default)"
+                            value={editing.splCredits ?? ''}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              const n = Number(raw);
+                              setEditing({
+                                ...editing,
+                                splCredits:
+                                  raw !== '' && Number.isFinite(n) && n >= 0 ? n : undefined,
+                              });
+                            }}
+                            className="mt-1 w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
+                          />
+                          <p className="mt-1 text-[10px] text-[var(--app-ink-muted)]">
+                            Non-Teaching · 3d/yr non-cumulative (CSC Rule XVI Sec. 21).
+                          </p>
+                        </div>
                       </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-[var(--app-ink-secondary)]">
-                          Sick Leave (SL) Credits
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.25"
-                          placeholder="e.g., 15"
-                          value={editing.slCredits ?? ''}
-                          onChange={(e) => {
-                            const raw = e.target.value.trim();
-                            const n = Number(raw);
-                            setEditing({
-                              ...editing,
-                              slCredits:
-                                raw !== '' && Number.isFinite(n) && n >= 0 ? n : undefined,
-                            });
-                          }}
-                          className="mt-1 w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
-                        />
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div>
+                          <label className="block text-[11px] font-medium text-[var(--app-ink-secondary)]">
+                            Wellness Leave (WL)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={5}
+                            step="0.5"
+                            placeholder="5 (default)"
+                            value={editing.wellnessCredits ?? ''}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              const n = Number(raw);
+                              setEditing({
+                                ...editing,
+                                wellnessCredits:
+                                  raw !== '' && Number.isFinite(n) && n >= 0 ? n : undefined,
+                              });
+                            }}
+                            className="mt-1 w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
+                          />
+                          <p className="mt-1 text-[10px] text-[var(--app-ink-muted)]">
+                            All personnel · 5d/yr max, non-cumulative (DO 002 s. 2026).
+                          </p>
+                        </div>
+                        {editing.isSoloParent ? (
+                          <div>
+                            <label className="block text-[11px] font-medium text-[var(--app-ink-secondary)]">
+                              Solo Parent Leave (SOLO)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={7}
+                              step="0.5"
+                              placeholder="7 (default)"
+                              value={editing.soloParentCredits ?? ''}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                const n = Number(raw);
+                                setEditing({
+                                  ...editing,
+                                  soloParentCredits:
+                                    raw !== '' && Number.isFinite(n) && n >= 0 ? n : undefined,
+                                });
+                              }}
+                              className="mt-1 w-full rounded border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--app-ink)] tabular-nums focus:border-teal-600 focus:outline-none dark:focus:border-teal-400"
+                            />
+                            <p className="mt-1 text-[10px] text-[var(--app-ink-muted)]">
+                              7 working days/yr, non-cumulative (RA 11861).
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="flex items-end pb-1.5 sm:col-span-2 text-[10px] text-[var(--app-ink-muted)]">
+                            Check Solo Parent above to enable Solo Parent Leave (7 working days/yr). Leave Wellness/SPL blank to use statutory CSC annual defaults.
+                          </div>
+                        )}
                       </div>
-                      <div className="flex items-end pb-1.5 text-[11px] text-[var(--app-ink-muted)]">
-                        Beginning days. SL auto-deducts on Sick Leave With Pay; VL auto-deducts on Vacation Leave With Pay.
-                      </div>
-                    </div>
+                    </>
                   )}
                 </div>
               </div>

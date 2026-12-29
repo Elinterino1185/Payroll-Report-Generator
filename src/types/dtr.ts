@@ -61,8 +61,11 @@ export interface SchoolEmployee {
   photoDataUrl?: string;       // Optional compact JPEG/PNG/WebP employee portrait
   // Leave / Service Credits (Beginning / Available balance in days)
   vscCredits?: number;         // Teachers: Vacation Service Credits (deducted by Sick Leave With Pay)
-  vlCredits?: number;          // Non-Teaching: Vacation Leave credits (deducted by Vacation Leave With Pay)
+  vlCredits?: number;          // Non-Teaching: Vacation Leave credits (deducted by VL-WP & Forced Leave)
   slCredits?: number;          // Non-Teaching: Sick Leave credits (deducted by Sick Leave With Pay)
+  wellnessCredits?: number;    // All personnel: Wellness Leave (default 5 days/yr; CSC MC 01 s. 2026 / DO 002 s. 2026)
+  splCredits?: number;         // Non-Teaching only: Special Privilege Leave (default 3 days/yr; CSC Rule XVI Sec. 21)
+  soloParentCredits?: number;  // Entitled Solo Parents only: Solo Parent Leave (default 7 days/yr; RA 8972 / RA 11861)
   schedule: WeeklySchedule;
 }
 
@@ -241,19 +244,31 @@ export interface ComputedEmployeeSummary {
 }
 
 export interface CreditBalanceSnapshot {
-  beginning?: number; // Undefined if not encoded yet
-  deducted: number;   // Days tagged this period (SL-WP for VSC/SL, VL-WP for VL)
-  remaining?: number; // beginning - deducted (clamped >= 0)
-  shortfall: number;  // > 0 if deducted exceeds beginning balance
+  beginning?: number;        // Undefined if not encoded yet (or not entitled)
+  deducted: number;          // Days tagged this period
+  remaining?: number;        // beginning - deducted (clamped >= 0)
+  shortfall: number;         // > 0 if deducted exceeds beginning balance
+  entitled?: boolean;        // False when employee is ineligible under CSC rules (e.g. Teaching SPL, non-Solo Parent)
+  annualCap?: number;        // Statutory annual entitlement (WL: 5, SPL: 3, Solo Parent: 7)
+  isNonCumulative?: boolean; // True for non-cumulative annual leaves (WL, SPL, Solo Parent)
+  isDefaulted?: boolean;     // True when using statutory annual entitlement because no explicit balance was encoded
 }
 
 export interface EmployeeLeaveCreditsStatus {
   category: PersonnelCategory;
+  isSoloParent: boolean;
   slWithPayDays: number;
   vlWithPayDays: number;
-  vsc: CreditBalanceSnapshot; // Used by Teaching personnel
-  vl: CreditBalanceSnapshot;  // Used by Non-Teaching personnel
-  sl: CreditBalanceSnapshot;  // Used by Non-Teaching personnel
+  forcedLeaveDays: number;
+  wellnessDays: number;
+  splDays: number;
+  soloParentDays: number;
+  vsc: CreditBalanceSnapshot;        // Teaching personnel (cumulative; deducted by SL-WP)
+  vl: CreditBalanceSnapshot;         // Non-Teaching personnel (cumulative; deducted by VL-WP & FL)
+  sl: CreditBalanceSnapshot;         // Non-Teaching personnel (cumulative; deducted by SL-WP)
+  wellness: CreditBalanceSnapshot;   // All personnel (5 days/yr, non-cumulative, max 3 consecutive)
+  spl: CreditBalanceSnapshot;        // Non-Teaching only (3 days/yr, non-cumulative, separate from VL/SL)
+  soloParent: CreditBalanceSnapshot; // Entitled Solo Parents only (7 working days/yr, non-cumulative)
 }
 
 export interface ParsedDtrRecordFromApi {

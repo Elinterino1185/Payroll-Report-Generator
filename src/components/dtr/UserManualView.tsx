@@ -185,7 +185,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Step 2 — Type your employees starting at Row 5',
             detail:
-              'Put each person’s Name (LAST, FIRST M.), Employee Number, Position Title, Classification (Teaching or Non-Teaching), Dept. (JHS or SHS), Basic Monthly Salary, DOB, Sex, Civil Status, Email Address, and Monday–Friday work hours. Both Teaching and Non-Teaching personnel belong to either JHS or SHS so they route to the right payroll and transmittal sheet automatically. Save the Excel file.',
+              'Put each person’s Name (LAST, FIRST M.), Employee Number, Position Title, Classification (Teaching or Non-Teaching), Dept. (JHS or SHS), Basic Monthly Salary, DOB, Sex, Civil Status, Solo Parent (Yes/No), Email Address, and Monday–Friday work hours. Both Teaching and Non-Teaching personnel belong to either JHS or SHS so they route to the right payroll and transmittal sheet automatically. Save the Excel file.',
           },
           {
             lead: 'Step 3 — Upload the file into the app',
@@ -220,7 +220,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Leave / Service Credits (VSC & VL/SL)',
             detail:
-              'Encode beginning credit balances directly in DataSet (Edit Employee) or in the optional VSC Credits, VL Credits, and SL Credits columns of the DataSet Excel template. Teachers track Vacation Service Credits (VSC); Non-Teaching Personnel track Vacation Leave (VL) and Sick Leave (SL) credits.',
+              'Encode beginning credit balances directly in DataSet (Edit Employee) or in the optional VSC Credits, VL Credits, SL Credits, Wellness Leave, SPL Credits, and Solo Parent Leave columns of the DataSet Excel template. Per CSC Omnibus Rules on Leave: Teachers track VSC, Wellness Leave (5d/yr), and Solo Parent Leave (7d/yr if entitled); Non-Teaching Personnel track VL, SL, SPL (3d/yr), Wellness Leave (5d/yr), and Solo Parent Leave (7d/yr if entitled).',
           },
         ],
       },
@@ -394,7 +394,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Automatic Leave / Service Credits Deduction',
             detail:
-              'Every worksheet includes a Leave / Service Credits Status card where you can edit Beginning balances inline and track live remaining days. Tagging Sick Leave With Pay automatically deducts from VSC (Teachers) or SL Credits (Non-Teaching Personnel), while Vacation Leave With Pay deducts from VL Credits (Non-Teaching). A shortfall warning appears if deductions exceed the beginning balance.',
+              'Every worksheet includes a Leave & Service Credits Status card matching CSC Omnibus Rules on Leave: SL-WP deducts from VSC (Teachers) or SL (Non-Teaching); VL-WP and Forced Leave (FL) deduct from VL (Non-Teaching); Wellness Leave (5d/yr, max 3 consecutive) applies to all staff; SPL (3d/yr) applies to Non-Teaching only; and Solo Parent Leave (7d/yr) appears only when Solo Parent is set to Yes. Shortfall warnings appear whenever tagged days exceed the balance.',
           },
         ],
       },

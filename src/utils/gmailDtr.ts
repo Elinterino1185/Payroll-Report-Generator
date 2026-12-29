@@ -297,12 +297,21 @@ export function buildEmployeeDtrEmail(
     creditTextLines.push('', 'Leave / Service Credits Status:');
     if (isNonTeaching) {
       creditTextLines.push(
-        `Vacation Leave (VL) Credits: Beginning ${lc.vl.beginning !== undefined ? formatCreditValue(lc.vl.beginning) : 'Not yet encoded'} | Deducted (VL-WP): ${formatCreditValue(lc.vl.deducted)} day(s) | Remaining: ${lc.vl.remaining !== undefined ? formatCreditValue(lc.vl.remaining) : '—'}${lc.vl.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.vl.shortfall)} day(s)]` : ''}`,
-        `Sick Leave (SL) Credits: Beginning ${lc.sl.beginning !== undefined ? formatCreditValue(lc.sl.beginning) : 'Not yet encoded'} | Deducted (Sick Leave With Pay): ${formatCreditValue(lc.sl.deducted)} day(s) | Remaining: ${lc.sl.remaining !== undefined ? formatCreditValue(lc.sl.remaining) : '—'}${lc.sl.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.sl.shortfall)} day(s)]` : ''}`
+        `Vacation Leave (VL) Credits: Beginning ${lc.vl.beginning !== undefined ? formatCreditValue(lc.vl.beginning) : 'Not yet encoded'} | Deducted (${lc.forcedLeaveDays > 0 ? 'VL-WP/FL' : 'VL-WP'}): ${formatCreditValue(lc.vl.deducted)} day(s) | Remaining: ${lc.vl.remaining !== undefined ? formatCreditValue(lc.vl.remaining) : '—'}${lc.vl.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.vl.shortfall)} day(s)]` : ''}`,
+        `Sick Leave (SL) Credits: Beginning ${lc.sl.beginning !== undefined ? formatCreditValue(lc.sl.beginning) : 'Not yet encoded'} | Deducted (Sick Leave With Pay): ${formatCreditValue(lc.sl.deducted)} day(s) | Remaining: ${lc.sl.remaining !== undefined ? formatCreditValue(lc.sl.remaining) : '—'}${lc.sl.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.sl.shortfall)} day(s)]` : ''}`,
+        `Special Privilege Leave (SPL): Beginning ${formatCreditValue(lc.spl.beginning)} | Deducted (SPL): ${formatCreditValue(lc.spl.deducted)} day(s) | Remaining: ${formatCreditValue(lc.spl.remaining)}${lc.spl.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.spl.shortfall)} day(s)]` : ''}`
       );
     } else {
       creditTextLines.push(
         `Vacation Service Credits (VSC): Beginning ${lc.vsc.beginning !== undefined ? formatCreditValue(lc.vsc.beginning) : 'Not yet encoded'} | Deducted (Sick Leave With Pay): ${formatCreditValue(lc.vsc.deducted)} day(s) | Remaining: ${lc.vsc.remaining !== undefined ? formatCreditValue(lc.vsc.remaining) : '—'}${lc.vsc.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.vsc.shortfall)} day(s)]` : ''}`
+      );
+    }
+    creditTextLines.push(
+      `Wellness Leave (WL): Beginning ${formatCreditValue(lc.wellness.beginning)} | Deducted (WL): ${formatCreditValue(lc.wellness.deducted)} day(s) | Remaining: ${formatCreditValue(lc.wellness.remaining)}${lc.wellness.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.wellness.shortfall)} day(s)]` : ''}`
+    );
+    if (lc.isSoloParent) {
+      creditTextLines.push(
+        `Solo Parent Leave (SOLO): Beginning ${formatCreditValue(lc.soloParent.beginning)} | Deducted (SOLO): ${formatCreditValue(lc.soloParent.deducted)} day(s) | Remaining: ${formatCreditValue(lc.soloParent.remaining)}${lc.soloParent.shortfall > 0 ? ` [Shortfall: ${formatCreditValue(lc.soloParent.shortfall)} day(s)]` : ''}`
       );
     }
   }
@@ -387,34 +396,39 @@ export function buildEmployeeDtrEmail(
     })
     .join('');
 
-  const creditRowsHtml = isNonTeaching
-    ? `
+  const makeCreditRowHtml = (label: string, snap: typeof lc.vsc) => `
       <tr>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;font-weight:bold;">Vacation Leave (VL) Credits</td>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;">${escapeHtml(lc.vl.beginning !== undefined ? formatCreditValue(lc.vl.beginning) : 'Not yet encoded')}</td>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;color:${lc.vl.deducted > 0 ? '#b45309' : '#4a5c54'};">${escapeHtml(formatCreditValue(lc.vl.deducted))} day(s)</td>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;font-weight:bold;color:${lc.vl.shortfall > 0 ? '#b91c1c' : '#115e59'};">${escapeHtml(lc.vl.remaining !== undefined ? formatCreditValue(lc.vl.remaining) : '—')}</td>
-      </tr>
-      <tr>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;font-weight:bold;">Sick Leave (SL) Credits</td>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;">${escapeHtml(lc.sl.beginning !== undefined ? formatCreditValue(lc.sl.beginning) : 'Not yet encoded')}</td>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;color:${lc.sl.deducted > 0 ? '#b45309' : '#4a5c54'};">${escapeHtml(formatCreditValue(lc.sl.deducted))} day(s)</td>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;font-weight:bold;color:${lc.sl.shortfall > 0 ? '#b91c1c' : '#115e59'};">${escapeHtml(lc.sl.remaining !== undefined ? formatCreditValue(lc.sl.remaining) : '—')}</td>
-      </tr>`
-    : `
-      <tr>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;font-weight:bold;">Vacation Service Credits (VSC)</td>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;">${escapeHtml(lc.vsc.beginning !== undefined ? formatCreditValue(lc.vsc.beginning) : 'Not yet encoded')}</td>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;color:${lc.vsc.deducted > 0 ? '#b45309' : '#4a5c54'};">${escapeHtml(formatCreditValue(lc.vsc.deducted))} day(s)</td>
-        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;font-weight:bold;color:${lc.vsc.shortfall > 0 ? '#b91c1c' : '#115e59'};">${escapeHtml(lc.vsc.remaining !== undefined ? formatCreditValue(lc.vsc.remaining) : '—')}</td>
+        <td style="border:1px solid #d8ded9;padding:7px 10px;font-weight:bold;">${escapeHtml(label)}</td>
+        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;">${escapeHtml(snap.beginning !== undefined ? formatCreditValue(snap.beginning) : 'Not yet encoded')}</td>
+        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;color:${snap.deducted > 0 ? '#b45309' : '#4a5c54'};">${escapeHtml(formatCreditValue(snap.deducted))} day(s)</td>
+        <td style="border:1px solid #d8ded9;padding:7px 10px;text-align:center;font-family:monospace;font-weight:bold;color:${snap.shortfall > 0 ? '#b91c1c' : '#115e59'};">${escapeHtml(snap.remaining !== undefined ? formatCreditValue(snap.remaining) : '—')}</td>
       </tr>`;
+
+  const creditRowsHtml = [
+    ...(isNonTeaching
+      ? [
+          makeCreditRowHtml('Vacation Leave (VL) Credits', lc.vl),
+          makeCreditRowHtml('Sick Leave (SL) Credits', lc.sl),
+          makeCreditRowHtml('Special Privilege Leave (SPL)', lc.spl),
+        ]
+      : [makeCreditRowHtml('Vacation Service Credits (VSC)', lc.vsc)]),
+    makeCreditRowHtml('Wellness Leave (WL)', lc.wellness),
+    ...(lc.isSoloParent
+      ? [makeCreditRowHtml('Solo Parent Leave (SOLO)', lc.soloParent)]
+      : []),
+  ].join('');
 
   const shortfallItems: string[] = [];
   if (isNonTeaching) {
     if (lc.vl.shortfall > 0) shortfallItems.push(`VL is short by ${formatCreditValue(lc.vl.shortfall)} day(s)`);
     if (lc.sl.shortfall > 0) shortfallItems.push(`SL is short by ${formatCreditValue(lc.sl.shortfall)} day(s)`);
+    if (lc.spl.shortfall > 0) shortfallItems.push(`SPL is short by ${formatCreditValue(lc.spl.shortfall)} day(s)`);
   } else if (lc.vsc.shortfall > 0) {
     shortfallItems.push(`VSC is short by ${formatCreditValue(lc.vsc.shortfall)} day(s)`);
+  }
+  if (lc.wellness.shortfall > 0) shortfallItems.push(`Wellness Leave is short by ${formatCreditValue(lc.wellness.shortfall)} day(s)`);
+  if (lc.isSoloParent && lc.soloParent.shortfall > 0) {
+    shortfallItems.push(`Solo Parent Leave is short by ${formatCreditValue(lc.soloParent.shortfall)} day(s)`);
   }
 
   const creditsShortfallHtml = shortfallItems.length
@@ -424,8 +438,8 @@ export function buildEmployeeDtrEmail(
     : '';
 
   const creditsNoteText = isNonTeaching
-    ? 'SL credits deduct automatically on Sick Leave With Pay; VL credits deduct on Vacation Leave With Pay.'
-    : 'VSC deducts automatically when Sick Leave With Pay is tagged.';
+    ? 'Per CSC Omnibus Rules on Leave: SL deducts on SL-WP; VL deducts on VL-WP & Forced Leave; SPL (3d/yr) & Wellness (5d/yr) are non-cumulative.'
+    : 'Per CSC Omnibus Rules on Leave: VSC deducts on SL-WP; Teachers do not earn VL/FL/SPL; Wellness (5d/yr) is non-cumulative.';
 
   const creditsSectionHtml = includeCredits
     ? `

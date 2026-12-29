@@ -200,7 +200,15 @@ export async function importDataSetFromExcel(
     /\be-?mail\b/,
     /\bgmail\b/,
   ]);
-  const soloParentCol = findColIdx([/\bsolo\s*parent\b/, /\bsoloparent\b/]);
+  const soloParentLeaveCol = findColIdx([
+    /\bsolo\s*parent\s*(leave|credit)/,
+    /\bsppl\b/,
+  ]);
+  const soloParentCol = findColIdx([
+    /^solo\s*parent(\s*\(.*\))?$/,
+    /\bsolo\s*parent\b(?!.*\b(leave|credit)\b)/,
+    /\bsoloparent\b(?!.*\b(leave|credit)\b)/,
+  ]);
   const scheduleTypeCol = findColIdx([
     /\bschedule\s*type\b/,
     /\bsched(ule)?\s*mode\b/,
@@ -209,17 +217,33 @@ export async function importDataSetFromExcel(
   const vscCol = findColIdx([/\bvsc\b/, /vacation\s*service\s*credit/, /service\s*credit/]);
   const vlCol = findColIdx([/\bvl\s*credit/, /\bvacation\s*leave\s*credit/, /^vl$/]);
   const slCol = findColIdx([/\bsl\s*credit/, /\bsick\s*leave\s*credit/, /^sl$/]);
+  const wellnessCol = findColIdx([/\bwellness\b/, /\bwl\s*credit/]);
+  const splCol = findColIdx([/\bspl\b/, /special\s*privilege/]);
 
-  const hasNewClassificationLayout = categoryCol === 3 || deptCol === 4;
+  const hasNewSoloParentLayout =
+    soloParentCol === 9 || emailCol === 10 || dayStartCols.mon === 11;
+  const hasNewClassificationLayout =
+    !hasNewSoloParentLayout && (categoryCol === 3 || deptCol === 4);
   const resolvedNameCol = nameCol >= 0 ? nameCol : 0;
   const resolvedEmpNoCol = empNoCol >= 0 ? empNoCol : 1;
   const resolvedPositionCol = positionCol >= 0 ? positionCol : 2;
-  const resolvedDeptCol = deptCol >= 0 ? deptCol : hasNewClassificationLayout ? 4 : 3;
-  const resolvedSalaryCol = salaryCol >= 0 ? salaryCol : hasNewClassificationLayout ? 5 : 4;
-  const resolvedDobCol = dobCol >= 0 ? dobCol : hasNewClassificationLayout ? 6 : 5;
-  const resolvedEmailFallbackCol = hasNewClassificationLayout ? 9 : 6;
+  const resolvedDeptCol =
+    deptCol >= 0 ? deptCol : hasNewSoloParentLayout || hasNewClassificationLayout ? 4 : 3;
+  const resolvedSalaryCol =
+    salaryCol >= 0 ? salaryCol : hasNewSoloParentLayout || hasNewClassificationLayout ? 5 : 4;
+  const resolvedDobCol =
+    dobCol >= 0 ? dobCol : hasNewSoloParentLayout || hasNewClassificationLayout ? 6 : 5;
+  const resolvedEmailFallbackCol = hasNewSoloParentLayout
+    ? 10
+    : hasNewClassificationLayout
+    ? 9
+    : 6;
 
-  const scheduleFallbackOffset = hasNewClassificationLayout ? 10 : 7;
+  const scheduleFallbackOffset = hasNewSoloParentLayout
+    ? 11
+    : hasNewClassificationLayout
+    ? 10
+    : 7;
   const resolvedDayCols: Record<keyof WeeklySchedule, number> = {
     mon: dayStartCols.mon ?? scheduleFallbackOffset,
     tue: dayStartCols.tue ?? scheduleFallbackOffset + 4,
@@ -478,6 +502,10 @@ export async function importDataSetFromExcel(
     const vscCredits = vscCol >= 0 ? parseCreditNum(row[vscCol]) : undefined;
     const vlCredits = vlCol >= 0 ? parseCreditNum(row[vlCol]) : undefined;
     const slCredits = slCol >= 0 ? parseCreditNum(row[slCol]) : undefined;
+    const wellnessCredits = wellnessCol >= 0 ? parseCreditNum(row[wellnessCol]) : undefined;
+    const splCredits = splCol >= 0 ? parseCreditNum(row[splCol]) : undefined;
+    const soloParentCredits =
+      soloParentLeaveCol >= 0 ? parseCreditNum(row[soloParentLeaveCol]) : undefined;
 
     employees.push({
       id: `emp_${Date.now()}_${r}`,
@@ -494,6 +522,9 @@ export async function importDataSetFromExcel(
       ...(vscCredits !== undefined ? { vscCredits } : {}),
       ...(vlCredits !== undefined ? { vlCredits } : {}),
       ...(slCredits !== undefined ? { slCredits } : {}),
+      ...(wellnessCredits !== undefined ? { wellnessCredits } : {}),
+      ...(splCredits !== undefined ? { splCredits } : {}),
+      ...(soloParentCredits !== undefined ? { soloParentCredits } : {}),
       status: 'P',
       basicMonthlySalary,
       peraAca: defaultPeraAca,
@@ -1643,65 +1674,71 @@ export function exportDepEdWorkbook(
     });
     applyThinGridBorders(wsDash, dashTableStart, wsDash.rowCount, 1, 8);
 
-    // 2. DataSet sheet (columns A..AA schedule + AB..AE CSC Leave Profile)
+    // 2. DataSet sheet (columns A..K profile + L..AE schedule + AF..AL Schedule Type & CSC Leave Credits)
     const wsDataSet = wb.addWorksheet('DataSet', { views: [{ showGridLines: false }] });
     applyFolioLandscapeSetup(wsDataSet, false);
     wsDataSet.columns = [
-      { width: 26 }, { width: 12 }, { width: 18 }, { width: 15 }, { width: 8 }, { width: 16 }, { width: 12 }, { width: 10 }, { width: 12 }, { width: 26 },
+      { width: 26 }, { width: 12 }, { width: 18 }, { width: 15 }, { width: 8 }, { width: 16 },
+      { width: 12 }, { width: 10 }, { width: 12 }, { width: 14 }, { width: 26 },
       ...Array.from({ length: 20 }, () => ({ width: 10 })),
-      { width: 12 }, { width: 13 },
-      { width: 12 }, { width: 12 }, { width: 12 },
+      { width: 13 },
+      { width: 12 }, { width: 12 }, { width: 12 }, { width: 14 }, { width: 12 }, { width: 16 },
     ];
     const dsH1 = wsDataSet.addRow([
-      'NAME', 'Emp. No.', 'Position Title', 'Classification', 'Dept.', 'Basic Monthly Salary', 'DOB', 'Sex', 'Civil Status', 'Email Address',
+      'NAME', 'Emp. No.', 'Position Title', 'Classification', 'Dept.', 'Basic Monthly Salary',
+      'DOB', 'Sex', 'Civil Status', 'Solo Parent (Yes/No)', 'Email Address',
       'Monday', '', '', '', 'Tuesday', '', '', '', 'Wednesday', '', '', '', 'Thursday', '', '', '', 'Friday', '', '', '',
-      'Solo Parent', 'Schedule Type',
-      'VSC Credits', 'VL Credits', 'SL Credits',
+      'Schedule Type',
+      'VSC Credits', 'VL Credits', 'SL Credits', 'Wellness Leave', 'SPL Credits', 'Solo Parent Leave',
     ]);
     const dsH2 = wsDataSet.addRow([
-      '', '', '', '', '', '', '', '', '', '',
+      '', '', '', '', '', '', '', '', '', '', '',
       'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
       'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
       'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
       'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
       'AM IN', 'AM OUT', 'PM IN', 'PM OUT',
-      '', '',
-      '', '', '',
+      '',
+      '', '', '', '', '', '',
     ]);
     dsH1.font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: HEADER_BLUE_ARGB } };
     dsH2.font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: HEADER_BLUE_ARGB } };
     dsH1.alignment = { horizontal: 'center', vertical: 'middle' };
     dsH2.alignment = { horizontal: 'center', vertical: 'middle' };
     for (let d = 0; d < 5; d++) {
-      wsDataSet.mergeCells(1, 11 + d * 4, 1, 14 + d * 4);
+      wsDataSet.mergeCells(1, 12 + d * 4, 1, 15 + d * 4);
     }
     summaries.forEach(({ employee: e }) => {
+      const isNT = resolvePersonnelCategory(e) === 'non_teaching';
       const row = wsDataSet.addRow([
         e.name,
         e.empNo,
         e.positionTitle,
-        resolvePersonnelCategory(e) === 'non_teaching' ? 'Non-Teaching' : 'Teaching',
+        isNT ? 'Non-Teaching' : 'Teaching',
         e.department === 'NTP' ? resolvePayrollGroup(e) : e.department,
         e.basicMonthlySalary,
         e.dob,
         e.gender && e.gender !== 'unspecified' ? e.gender.charAt(0).toUpperCase() + e.gender.slice(1) : '',
         e.civilStatus && e.civilStatus !== 'unspecified' ? e.civilStatus.charAt(0).toUpperCase() + e.civilStatus.slice(1) : '',
+        e.isSoloParent ? 'Yes' : 'No',
         e.email,
         formatTime12h(e.schedule.mon.amIn), formatTime12h(e.schedule.mon.amOut), formatTime12h(e.schedule.mon.pmIn), formatTime12h(e.schedule.mon.pmOut),
         formatTime12h(e.schedule.tue.amIn), formatTime12h(e.schedule.tue.amOut), formatTime12h(e.schedule.tue.pmIn), formatTime12h(e.schedule.tue.pmOut),
         formatTime12h(e.schedule.wed.amIn), formatTime12h(e.schedule.wed.amOut), formatTime12h(e.schedule.wed.pmIn), formatTime12h(e.schedule.wed.pmOut),
         formatTime12h(e.schedule.thu.amIn), formatTime12h(e.schedule.thu.amOut), formatTime12h(e.schedule.thu.pmIn), formatTime12h(e.schedule.thu.pmOut),
         formatTime12h(e.schedule.fri.amIn), formatTime12h(e.schedule.fri.amOut), formatTime12h(e.schedule.fri.pmIn), formatTime12h(e.schedule.fri.pmOut),
-        e.isSoloParent ? 'Yes' : '',
         resolveScheduleType(e) === 'flextime' ? 'Flextime' : 'Fixed',
         e.vscCredits ?? '',
         e.vlCredits ?? '',
         e.slCredits ?? '',
+        e.wellnessCredits ?? 5,
+        isNT ? (e.splCredits ?? 3) : '',
+        e.isSoloParent ? (e.soloParentCredits ?? 7) : '',
       ]);
       row.font = { name: REPORT_FONT, size: 8.5 };
       row.getCell(6).numFmt = '#,##0.00';
     });
-    applyThinGridBorders(wsDataSet, 1, wsDataSet.rowCount, 1, 35);
+    applyThinGridBorders(wsDataSet, 1, wsDataSet.rowCount, 1, 38);
 
     // 3. Dedicated worksheet per employee
     const usedNames = new Set<string>([
@@ -1985,7 +2022,11 @@ export function exportBothTransmittalsExcel(
 /**
  * Generates and downloads a clean, ready-to-fill Employees DataSet Template.xlsx
  * completely offline (starting employee entries at Row 5 -> DataSet!A5:A),
- * matching the Classification + Dept. (JHS/SHS) + Sex + Civil Status + Email + Mon-Fri layout.
+ * matching the exact modified layout:
+ * A: NAME | B: Emp. No. | C: Position Title | D: Classification | E: Dept. |
+ * F: Basic Monthly Salary | G: DOB | H: Sex | I: Civil Status | J: Solo Parent (Yes/No) |
+ * K: Email Address | L-AE: Mon-Fri Teaching Schedule | AF: Schedule Type |
+ * AG: VSC | AH: VL | AI: SL | AJ: Wellness Leave | AK: SPL | AL: Solo Parent Leave
  */
 export async function exportDataSetTemplateExcel(): Promise<void> {
   const wb = new ExcelJS.Workbook();
@@ -2007,33 +2048,36 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
     { width: 13 }, // G: DOB
     { width: 10 }, // H: Sex
     { width: 13 }, // I: Civil Status
-    { width: 28 }, // J: Email Address
-    ...Array.from({ length: 20 }, () => ({ width: 10 })), // K..AD: Mon-Fri AM/PM IN/OUT
-    { width: 12 }, // AE: Solo Parent
+    { width: 15 }, // J: Solo Parent (Yes/No)
+    { width: 28 }, // K: Email Address
+    ...Array.from({ length: 20 }, () => ({ width: 10 })), // L..AE: Mon-Fri AM/PM IN/OUT
     { width: 14 }, // AF: Schedule Type
-    { width: 14 }, // AG: VSC Credits (Teaching)
+    { width: 13 }, // AG: VSC Credits (Teaching)
     { width: 13 }, // AH: VL Credits (Non-Teaching)
     { width: 13 }, // AI: SL Credits (Non-Teaching)
+    { width: 15 }, // AJ: Wellness Leave (All · 5/yr)
+    { width: 14 }, // AK: SPL Credits (Non-Teaching · 3/yr)
+    { width: 17 }, // AL: Solo Parent Leave (If Yes · 7/yr)
   ];
 
-  // Row 1: Top banner + Teaching Schedule group header
+  // Row 1: Top banner + Teaching Schedule group header + CSC Leave Credits group header
   const row1 = ws.addRow([
     'EMPLOYEES DATASET TEMPLATE — Type your school staff starting at Row 5, save this file, then upload it in Step 01 (DataSet).',
-    '', '', '', '', '', '', '', '', '',
+    '', '', '', '', '', '', '', '', '', '',
     'Teaching Schedule',
     '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
-    'Optional CSC Leave & Credits',
-    '', '', '', '',
+    'CSC Leave Credits (Optional Balances — Defaults Apply if Blank)',
+    '', '', '', '', '', '',
   ]);
-  ws.mergeCells(1, 1, 1, 10);
-  ws.mergeCells(1, 11, 1, 30);
-  ws.mergeCells(1, 31, 1, 35);
+  ws.mergeCells(1, 1, 1, 11);
+  ws.mergeCells(1, 12, 1, 31);
+  ws.mergeCells(1, 32, 1, 38);
   row1.height = 24;
   row1.font = { name: REPORT_FONT, size: 9.5, bold: true, color: { argb: 'FFFFFFFF' } };
   row1.getCell(1).alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
-  row1.getCell(11).alignment = { horizontal: 'center', vertical: 'middle' };
-  row1.getCell(31).alignment = { horizontal: 'center', vertical: 'middle' };
-  for (let c = 1; c <= 35; c++) {
+  row1.getCell(12).alignment = { horizontal: 'center', vertical: 'middle' };
+  row1.getCell(32).alignment = { horizontal: 'center', vertical: 'middle' };
+  for (let c = 1; c <= 38; c++) {
     row1.getCell(c).fill = {
       type: 'pattern',
       pattern: 'solid',
@@ -2041,7 +2085,7 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
     };
   }
 
-  // Row 2: Helpful column hints (A..J, AE..AI) + Weekday names (K..AD)
+  // Row 2: Helpful column hints (A..K, AF..AL) + Weekday names (L..AE)
   const row2 = ws.addRow([
     'LAST, FIRST M.',
     '7-digit ID',
@@ -2052,24 +2096,27 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
     'MM/DD/YYYY',
     'Male / Female',
     'Single / Married',
+    'Yes / No',
     'name@deped.gov.ph',
     'Monday', '', '', '',
     'Tuesday', '', '', '',
     'Wednesday', '', '', '',
     'Thursday', '', '', '',
     'Friday', '', '', '',
-    'Yes / No',
     'Fixed / Flextime',
     'Teaching',
     'Non-Teaching',
     'Non-Teaching',
+    'All · Max 5/yr',
+    'Non-Teaching · 3/yr',
+    'If Solo Parent · 7/yr',
   ]);
   for (let d = 0; d < 5; d++) {
-    ws.mergeCells(2, 11 + d * 4, 2, 14 + d * 4);
+    ws.mergeCells(2, 12 + d * 4, 2, 15 + d * 4);
   }
-  row2.height = 20;
-  for (let c = 1; c <= 35; c++) {
-    const isWeekday = c >= 11 && c <= 30;
+  row2.height = 22;
+  for (let c = 1; c <= 38; c++) {
+    const isWeekday = c >= 12 && c <= 31;
     const cell = row2.getCell(c);
     cell.font = isWeekday
       ? { name: REPORT_FONT, size: 9, bold: true, color: { argb: BLACK_ARGB } }
@@ -2093,45 +2140,48 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
     'DOB',
     'Sex',
     'Civil Status',
+    'Solo Parent (Yes/No)',
     'Email Address',
     'AM', '', 'PM', '',
     'AM', '', 'PM', '',
     'AM', '', 'PM', '',
     'AM', '', 'PM', '',
     'AM', '', 'PM', '',
-    'Solo Parent',
     'Schedule Type',
     'VSC Credits',
     'VL Credits',
     'SL Credits',
+    'Wellness Leave',
+    'SPL Credits',
+    'Solo Parent Leave',
   ]);
   const row4 = ws.addRow([
-    '', '', '', '', '', '', '', '', '', '',
+    '', '', '', '', '', '', '', '', '', '', '',
     'IN', 'OUT', 'IN', 'OUT',
     'IN', 'OUT', 'IN', 'OUT',
     'IN', 'OUT', 'IN', 'OUT',
     'IN', 'OUT', 'IN', 'OUT',
     'IN', 'OUT', 'IN', 'OUT',
-    '', '', '', '', '',
+    '', '', '', '', '', '', '',
   ]);
 
-  row3.height = 22;
+  row3.height = 26;
   row4.height = 18;
   row3.font = { name: REPORT_FONT, size: 9, bold: true, color: { argb: HEADER_BLUE_ARGB } };
   row4.font = { name: REPORT_FONT, size: 8.5, bold: true, color: { argb: HEADER_BLUE_ARGB } };
   row3.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
   row4.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
 
-  for (const c of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 31, 32, 33, 34, 35]) {
+  for (const c of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 32, 33, 34, 35, 36, 37, 38]) {
     ws.mergeCells(3, c, 4, c);
   }
   for (let d = 0; d < 5; d++) {
-    ws.mergeCells(3, 11 + d * 4, 3, 12 + d * 4);
-    ws.mergeCells(3, 13 + d * 4, 3, 14 + d * 4);
+    ws.mergeCells(3, 12 + d * 4, 3, 13 + d * 4);
+    ws.mergeCells(3, 14 + d * 4, 3, 15 + d * 4);
   }
 
   for (let r = 3; r <= 4; r++) {
-    for (let c = 1; c <= 35; c++) {
+    for (let c = 1; c <= 38; c++) {
       ws.getCell(r, c).fill = {
         type: 'pattern',
         pattern: 'solid',
@@ -2143,16 +2193,16 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
   // Rows 5..54: Clean ready-to-fill employee entry rows
   const totalTemplateRows = 50;
   for (let i = 0; i < totalTemplateRows; i++) {
-    const row = ws.addRow(new Array(35).fill(''));
+    const row = ws.addRow(new Array(38).fill(''));
     row.height = 20;
     row.font = { name: REPORT_FONT, size: 9.5, color: { argb: BLACK_ARGB } };
     row.alignment = { vertical: 'middle' };
     row.getCell(2).numFmt = '@'; // Preserve leading zeros in Emp No.
     row.getCell(6).numFmt = '#,##0.00';
     row.getCell(7).numFmt = '@'; // Preserve DOB formatting
-    row.getCell(33).numFmt = '0.##';
-    row.getCell(34).numFmt = '0.##';
-    row.getCell(35).numFmt = '0.##';
+    for (const c of [33, 34, 35, 36, 37, 38]) {
+      row.getCell(c).numFmt = '0.##';
+    }
 
     row.getCell(4).dataValidation = {
       type: 'list',
@@ -2174,7 +2224,7 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
       allowBlank: true,
       formulae: ['"Single,Married,Widowed,Separated"'],
     };
-    row.getCell(31).dataValidation = {
+    row.getCell(10).dataValidation = {
       type: 'list',
       allowBlank: true,
       formulae: ['"Yes,No"'],
@@ -2186,7 +2236,7 @@ export async function exportDataSetTemplateExcel(): Promise<void> {
     };
   }
 
-  applyThinGridBorders(ws, 2, 4 + totalTemplateRows, 1, 35);
+  applyThinGridBorders(ws, 2, 4 + totalTemplateRows, 1, 38);
 
   const buffer = await wb.xlsx.writeBuffer();
   triggerExcelDownload(buffer, 'Employees DataSet Template.xlsx');

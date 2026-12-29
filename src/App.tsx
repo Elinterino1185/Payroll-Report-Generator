@@ -1900,7 +1900,14 @@ export default function App() {
 
   const handleUpdateEmployeeCredits = (
     employeeId: string,
-    patch: { vscCredits?: number; vlCredits?: number; slCredits?: number }
+    patch: {
+      vscCredits?: number;
+      vlCredits?: number;
+      slCredits?: number;
+      wellnessCredits?: number;
+      splCredits?: number;
+      soloParentCredits?: number;
+    }
   ) => {
     setEmployees((prev) =>
       prev.map((e) => (e.id === employeeId ? { ...e, ...patch } : e))

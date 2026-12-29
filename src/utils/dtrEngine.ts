@@ -13,6 +13,7 @@ import {
   WeekdayKey,
 } from '../types/dtr';
 import {
+  CSC_ANNUAL_ENTITLEMENTS,
   getWellnessLeaveWarnings,
   matchCscLeaveByRemark,
   resolvePersonnelCategory,
@@ -39,16 +40,41 @@ export function formatCreditValue(val?: number): string {
   return String(roundCreditValue(val));
 }
 
-function buildCreditSnapshot(beginningRaw: number | undefined, deducted: number) {
+function buildCreditSnapshot(
+  beginningRaw: number | undefined,
+  deducted: number,
+  meta?: {
+    entitled?: boolean;
+    annualCap?: number;
+    isNonCumulative?: boolean;
+    isDefaulted?: boolean;
+  }
+) {
+  const cleanDed = roundCreditValue(Math.max(0, deducted));
+  if (meta?.entitled === false) {
+    return {
+      beginning: undefined,
+      deducted: cleanDed,
+      remaining: undefined,
+      shortfall: 0,
+      entitled: false,
+      ...(meta.annualCap !== undefined ? { annualCap: meta.annualCap } : {}),
+      ...(meta.isNonCumulative ? { isNonCumulative: true } : {}),
+      isDefaulted: false,
+    };
+  }
   const hasBeginning =
     typeof beginningRaw === 'number' && Number.isFinite(beginningRaw) && beginningRaw >= 0;
-  const cleanDed = roundCreditValue(Math.max(0, deducted));
   if (!hasBeginning) {
     return {
       beginning: undefined,
       deducted: cleanDed,
       remaining: undefined,
       shortfall: 0,
+      entitled: true,
+      ...(meta?.annualCap !== undefined ? { annualCap: meta.annualCap } : {}),
+      ...(meta?.isNonCumulative ? { isNonCumulative: true } : {}),
+      isDefaulted: false,
     };
   }
   const cleanBeg = roundCreditValue(beginningRaw);
@@ -58,6 +84,10 @@ function buildCreditSnapshot(beginningRaw: number | undefined, deducted: number)
     deducted: cleanDed,
     remaining: diff >= 0 ? diff : 0,
     shortfall: diff < 0 ? roundCreditValue(Math.abs(diff)) : 0,
+    entitled: true,
+    ...(meta?.annualCap !== undefined ? { annualCap: meta.annualCap } : {}),
+    ...(meta?.isNonCumulative ? { isNonCumulative: true } : {}),
+    isDefaulted: Boolean(meta?.isDefaulted),
   };
 }
 
@@ -1140,6 +1170,12 @@ export function computeEmployeeAttendance(
   const unpaidLeaveCodeCounts = new Map<string, number>();
   let slWithPayDays = 0;
   let vlWithPayDays = 0;
+  let forcedLeaveDays = 0;
+  let wellnessDays = 0;
+  let splDays = 0;
+  let soloParentDays = 0;
+  const empCategory = resolvePersonnelCategory(employee);
+  const empIsSoloParent = Boolean(employee.isSoloParent);
   const tardinessDates: { day: number; mins: number; label: string }[] = [];
   const incompleteDates: number[] = [];
 
@@ -1269,12 +1305,30 @@ export function computeEmployeeAttendance(
           slWithPayDays += 1;
         } else if (matchedLeave.id === 'vl_paid') {
           vlWithPayDays += 1;
+        } else if (matchedLeave.id === 'fl') {
+          forcedLeaveDays += 1;
+        } else if (matchedLeave.id === 'wellness') {
+          wellnessDays += 1;
+        } else if (matchedLeave.id === 'spl') {
+          splDays += 1;
+        } else if (matchedLeave.id === 'solo_parent') {
+          soloParentDays += 1;
         }
         paidLeaveCodeCounts.set(
           matchedLeave.shortCode,
           (paidLeaveCodeCounts.get(matchedLeave.shortCode) || 0) + 1
         );
         const wlWarning = wellnessWarnings.get(d);
+        let cscNote = wlWarning || '';
+        if (!cscNote && matchedLeave.id === 'spl' && empCategory !== 'non_teaching') {
+          cscNote = 'SPL is Non-Teaching only (CSC Rule XVI Sec. 21)';
+        } else if (!cscNote && matchedLeave.id === 'fl' && empCategory !== 'non_teaching') {
+          cscNote = 'Forced Leave applies to Non-Teaching only (CSC Rule XVI Sec. 25)';
+        } else if (!cscNote && matchedLeave.id === 'vl_paid' && empCategory !== 'non_teaching') {
+          cscNote = 'Teachers use VSC instead of VL (CSC Rule XVI)';
+        } else if (!cscNote && matchedLeave.id === 'solo_parent' && !empIsSoloParent) {
+          cscNote = 'Enable Solo Parent status in DataSet (RA 8972 / RA 11861)';
+        }
         days.push({
           day: d,
           weekdayLabel,
@@ -1289,8 +1343,8 @@ export function computeEmployeeAttendance(
           absentMins: 0,
           totalDedMins: 0,
           dedFormatted: '',
-          note: wlWarning
-            ? `${rawEntry.rawRemark || matchedLeave.remarkValue} — ${wlWarning}`
+          note: cscNote
+            ? `${rawEntry.rawRemark || matchedLeave.remarkValue} — ${cscNote}`
             : rawEntry.rawRemark || matchedLeave.remarkValue,
           isIncompletePunch: false,
         });
@@ -1731,22 +1785,85 @@ export function computeEmployeeAttendance(
 
   const schoolAssignment = sheet?.schoolAssignment?.trim() || undefined;
 
-  const empCategory = resolvePersonnelCategory(employee);
+  const hasCustomWellness =
+    typeof employee.wellnessCredits === 'number' &&
+    Number.isFinite(employee.wellnessCredits) &&
+    employee.wellnessCredits >= 0;
+  const hasCustomSpl =
+    typeof employee.splCredits === 'number' &&
+    Number.isFinite(employee.splCredits) &&
+    employee.splCredits >= 0;
+  const hasCustomSolo =
+    typeof employee.soloParentCredits === 'number' &&
+    Number.isFinite(employee.soloParentCredits) &&
+    employee.soloParentCredits >= 0;
+
+  const isNonTeaching = empCategory === 'non_teaching';
   const leaveCredits = {
     category: empCategory,
+    isSoloParent: empIsSoloParent,
     slWithPayDays,
     vlWithPayDays,
+    forcedLeaveDays,
+    wellnessDays,
+    splDays,
+    soloParentDays,
     vsc: buildCreditSnapshot(
       employee.vscCredits,
-      empCategory === 'teaching' ? slWithPayDays : 0
+      !isNonTeaching ? slWithPayDays : 0,
+      { entitled: !isNonTeaching }
     ),
+    // Per CSC Rule XVI Sec. 25, Forced Leave (FL) is deducted from Vacation Leave credits
     vl: buildCreditSnapshot(
       employee.vlCredits,
-      empCategory === 'non_teaching' ? vlWithPayDays : 0
+      isNonTeaching ? vlWithPayDays + forcedLeaveDays : 0,
+      { entitled: isNonTeaching }
     ),
     sl: buildCreditSnapshot(
       employee.slCredits,
-      empCategory === 'non_teaching' ? slWithPayDays : 0
+      isNonTeaching ? slWithPayDays : 0,
+      { entitled: isNonTeaching }
+    ),
+    // CSC MC 01 s. 2026 / DepEd DO 002 s. 2026: 5 days/yr for ALL personnel (non-cumulative)
+    wellness: buildCreditSnapshot(
+      hasCustomWellness ? employee.wellnessCredits : CSC_ANNUAL_ENTITLEMENTS.wellness,
+      wellnessDays,
+      {
+        entitled: true,
+        annualCap: CSC_ANNUAL_ENTITLEMENTS.wellness,
+        isNonCumulative: true,
+        isDefaulted: !hasCustomWellness,
+      }
+    ),
+    // CSC Rule XVI Sec. 21: 3 days/yr non-cumulative, Non-Teaching only (separate from VL/SL)
+    spl: buildCreditSnapshot(
+      isNonTeaching
+        ? hasCustomSpl
+          ? employee.splCredits
+          : CSC_ANNUAL_ENTITLEMENTS.spl
+        : undefined,
+      splDays,
+      {
+        entitled: isNonTeaching,
+        annualCap: CSC_ANNUAL_ENTITLEMENTS.spl,
+        isNonCumulative: true,
+        isDefaulted: isNonTeaching && !hasCustomSpl,
+      }
+    ),
+    // RA 8972 / RA 11861: 7 working days/yr non-cumulative, Solo Parent ID holders only
+    soloParent: buildCreditSnapshot(
+      empIsSoloParent
+        ? hasCustomSolo
+          ? employee.soloParentCredits
+          : CSC_ANNUAL_ENTITLEMENTS.soloParent
+        : undefined,
+      soloParentDays,
+      {
+        entitled: empIsSoloParent,
+        annualCap: CSC_ANNUAL_ENTITLEMENTS.soloParent,
+        isNonCumulative: true,
+        isDefaulted: empIsSoloParent && !hasCustomSolo,
+      }
     ),
   };
 
