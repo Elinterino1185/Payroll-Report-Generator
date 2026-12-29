@@ -109,7 +109,13 @@ import {
   refreshLocalSentQueryReplies,
   ReleaseNoteRecord,
 } from './utils/motherAdmin';
-import { AppThemeId, isDarkTheme, normalizeThemeId } from './utils/themes';
+import {
+  AppThemeId,
+  getThemeOption,
+  isDarkTheme,
+  normalizeThemeId,
+  switchThemeMode,
+} from './utils/themes';
 import { useStandaloneApp } from './hooks/useStandaloneApp';
 import {
   buildHistoryStats,
@@ -350,6 +356,10 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.classList.toggle('dark', isDarkTheme(theme));
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', getThemeOption(theme).swatches.sidebar);
+    }
     try {
       localStorage.setItem(STORAGE_THEME, theme);
     } catch {
@@ -2249,16 +2259,20 @@ export default function App() {
             </div>
           </div>
 
-          {/* Eye-Comfort Theme Switch */}
+          {/* Eye-Comfort Theme Switch (preserves selected theme family) */}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-[var(--app-sidebar-muted)]">
+            <span
+              className="text-[11px] font-medium text-[var(--app-sidebar-muted)] truncate"
+              title={`Active theme: ${getThemeOption(theme).name}`}
+            >
               Appearance
             </span>
             <div className="inline-flex items-center rounded-lg bg-black/25 p-0.5">
               <button
                 type="button"
-                onClick={() => setTheme('day')}
+                onClick={() => setTheme((prev) => switchThemeMode(prev, 'light'))}
                 aria-pressed={!isDarkTheme(theme)}
+                title={`${getThemeOption(theme).name} — Day`}
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
                   !isDarkTheme(theme)
                     ? 'bg-[var(--app-sidebar-active)] text-[#f2f7f4]'
@@ -2270,8 +2284,9 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setTheme('dusk')}
+                onClick={() => setTheme((prev) => switchThemeMode(prev, 'dark'))}
                 aria-pressed={isDarkTheme(theme)}
+                title={`${getThemeOption(theme).name} — Dusk`}
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
                   isDarkTheme(theme)
                     ? 'bg-[var(--app-sidebar-active)] text-[#f2f7f4]'

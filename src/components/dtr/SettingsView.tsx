@@ -53,7 +53,15 @@ import {
 import { isSafeRasterLogoDataUrl, processSchoolLogoFile } from '../../utils/logoImage';
 import { APP_VERSION, ConnectionMode } from '../../hooks/useStandaloneApp';
 import { formatDbSize, SqliteDbStats } from '../../utils/sqliteClient';
-import { APP_THEMES, AppThemeId } from '../../utils/themes';
+import {
+  APP_THEME_FAMILIES,
+  AppThemeId,
+  getThemeFamily,
+  getThemeIdForFamilyAndMode,
+  getThemeOption,
+  isDarkTheme,
+  switchThemeMode,
+} from '../../utils/themes';
 
 export type SettingsTab = 'profile' | 'appearance' | 'rules' | 'signatories' | 'security' | 'advanced';
 
@@ -954,107 +962,201 @@ export function SettingsView({
         })}
       </div>
 
-      {activeTab === 'appearance' && (
-        <div className="space-y-6">
-          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-700 dark:bg-[#1e352d] dark:text-[#7fd4b8]">
-                <Palette className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-semibold text-[var(--app-ink)]">
-                  Color Theme &amp; Workspace Appearance
-                </h2>
-                <p className="mt-0.5 text-xs text-[var(--app-ink-secondary)]">
-                  Pick the theme that feels most comfortable for long payroll sessions. Your choice applies immediately and saves automatically on this computer.
-                </p>
-              </div>
-            </div>
+      {activeTab === 'appearance' && (() => {
+        const activeMode = isDarkTheme(theme) ? 'dark' : 'light';
+        const activeFamily = getThemeFamily(theme);
 
-            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {APP_THEMES.map((opt) => {
-                const selected = theme === opt.id;
-                return (
+        return (
+          <div className="space-y-6">
+            <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-5">
+              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-700 dark:bg-teal-900/50 dark:text-teal-300">
+                    <Palette className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-semibold text-[var(--app-ink)]">
+                      Color Theme &amp; Workspace Appearance
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[var(--app-ink-secondary)]">
+                      Choose from 8 color themes, each with paired Day and Dusk modes. Current:{' '}
+                      <span className="font-semibold text-[var(--app-ink)]">
+                        {activeFamily.name} · {activeMode === 'dark' ? 'Dusk' : 'Day'}
+                      </span>
+                      .
+                    </p>
+                  </div>
+                </div>
+
+                {/* Day / Dusk Mode Switch (stays inside selected theme family) */}
+                <div
+                  className="inline-flex shrink-0 items-center rounded-lg border border-[var(--app-border)] bg-[var(--app-surface-muted)] p-0.5 self-start"
+                  role="group"
+                  aria-label="Preview and switch theme brightness"
+                >
                   <button
-                    key={opt.id}
                     type="button"
-                    aria-pressed={selected}
-                    onClick={() => onChangeTheme?.(opt.id)}
-                    className={`group flex flex-col overflow-hidden rounded-xl border-2 text-left transition-all ${
-                      selected
-                        ? 'border-teal-700 shadow-md dark:border-teal-400'
-                        : 'border-[var(--app-border)] hover:border-teal-600/50'
+                    aria-pressed={activeMode === 'light'}
+                    onClick={() => onChangeTheme?.(switchThemeMode(theme, 'light'))}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      activeMode === 'light'
+                        ? 'bg-[var(--app-surface)] text-[var(--app-ink)] shadow-xs'
+                        : 'text-[var(--app-ink-muted)] hover:text-[var(--app-ink)]'
                     }`}
                   >
-                    {/* Live Mini Workspace Preview */}
-                    <div
-                      className="flex h-24 w-full border-b border-black/10 p-2.5 gap-2"
-                      style={{ backgroundColor: opt.swatches.canvas }}
-                    >
-                      <div
-                        className="flex w-10 shrink-0 flex-col justify-between rounded-md p-1.5"
-                        style={{ backgroundColor: opt.swatches.sidebar }}
-                      >
-                        <div className="h-1.5 w-full rounded-full bg-white/40" />
-                        <div className="space-y-1">
-                          <div className="h-1 w-full rounded-full bg-white/25" />
-                          <div className="h-1 w-4/5 rounded-full bg-white/20" />
-                          <div
-                            className="h-1.5 w-full rounded-full"
-                            style={{ backgroundColor: opt.swatches.accent }}
-                          />
-                        </div>
-                      </div>
-                      <div
-                        className="flex flex-1 flex-col justify-between rounded-md border border-black/10 p-2"
-                        style={{ backgroundColor: opt.swatches.surface }}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="h-2 w-16 rounded-full opacity-25" style={{ backgroundColor: opt.swatches.sidebar }} />
-                          <div
-                            className="h-3.5 w-9 rounded"
-                            style={{ backgroundColor: opt.swatches.accent }}
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <div className="h-1.5 w-full rounded-full opacity-15" style={{ backgroundColor: opt.swatches.sidebar }} />
-                          <div className="h-1.5 w-3/4 rounded-full opacity-15" style={{ backgroundColor: opt.swatches.sidebar }} />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start justify-between gap-2 bg-[var(--app-surface)] p-3.5">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--app-ink)]">
-                          <span>{opt.name}</span>
-                          <span className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--app-ink-muted)]">
-                            {opt.mode === 'dark' ? (
-                              <Moon className="h-3 w-3" />
-                            ) : (
-                              <Sun className="h-3 w-3" />
-                            )}
-                            {opt.mode === 'dark' ? 'Dark' : 'Light'}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-[11px] leading-snug text-[var(--app-ink-muted)]">
-                          {opt.description}
-                        </p>
-                      </div>
-                      {selected && (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 dark:text-teal-300" />
-                      )}
-                    </div>
+                    <Sun className="h-3.5 w-3.5" />
+                    Day
                   </button>
-                );
-              })}
-            </div>
+                  <button
+                    type="button"
+                    aria-pressed={activeMode === 'dark'}
+                    onClick={() => onChangeTheme?.(switchThemeMode(theme, 'dark'))}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      activeMode === 'dark'
+                        ? 'bg-[var(--app-surface)] text-[var(--app-ink)] shadow-xs'
+                        : 'text-[var(--app-ink-muted)] hover:text-[var(--app-ink)]'
+                    }`}
+                  >
+                    <Moon className="h-3.5 w-3.5" />
+                    Dusk
+                  </button>
+                </div>
+              </div>
 
-            <p className="mt-4 text-[11px] text-[var(--app-ink-muted)]">
-              Tip: Official PDF and Excel reports always export in clean crisp black-and-white / DepEd print formatting regardless of your selected workspace theme.
-            </p>
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {APP_THEME_FAMILIES.map((family) => {
+                  const familySelected = activeFamily.id === family.id;
+                  const previewOpt = getThemeOption(
+                    getThemeIdForFamilyAndMode(family.id, activeMode)
+                  );
+                  const daySelected = theme === family.dayId;
+                  const duskSelected = theme === family.duskId;
+                  const dayOpt = getThemeOption(family.dayId);
+                  const duskOpt = getThemeOption(family.duskId);
+
+                  return (
+                    <div
+                      key={family.id}
+                      className={`group flex flex-col overflow-hidden rounded-xl border transition-all ${
+                        familySelected
+                          ? 'border-teal-700 ring-1 ring-teal-700/25 shadow-sm dark:border-teal-400 dark:ring-teal-400/25'
+                          : 'border-[var(--app-border)] hover:border-teal-600/50'
+                      }`}
+                    >
+                      {/* Clickable Mini Workspace Preview (applies current Day/Dusk mode in this family) */}
+                      <button
+                        type="button"
+                        onClick={() => onChangeTheme?.(previewOpt.id)}
+                        aria-label={`Apply ${family.name} ${activeMode === 'dark' ? 'Dusk' : 'Day'} theme`}
+                        className="flex h-24 w-full border-b border-black/10 p-2.5 gap-2 text-left transition-opacity hover:opacity-95"
+                        style={{ backgroundColor: previewOpt.swatches.canvas }}
+                      >
+                        <div
+                          className="flex w-9 shrink-0 flex-col justify-between rounded-md p-1.5"
+                          style={{ backgroundColor: previewOpt.swatches.sidebar }}
+                        >
+                          <div className="h-1.5 w-full rounded-full bg-white/40" />
+                          <div className="space-y-1">
+                            <div className="h-1 w-full rounded-full bg-white/25" />
+                            <div className="h-1 w-4/5 rounded-full bg-white/20" />
+                            <div
+                              className="h-1.5 w-full rounded-full"
+                              style={{ backgroundColor: previewOpt.swatches.accent }}
+                            />
+                          </div>
+                        </div>
+                        <div
+                          className="flex flex-1 flex-col justify-between rounded-md border border-black/10 p-2"
+                          style={{ backgroundColor: previewOpt.swatches.surface }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div
+                              className="h-2 w-12 rounded-full opacity-25"
+                              style={{ backgroundColor: activeMode === 'dark' ? '#e5e7eb' : previewOpt.swatches.sidebar }}
+                            />
+                            <div
+                              className="h-3.5 w-8 rounded"
+                              style={{ backgroundColor: previewOpt.swatches.accent }}
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <div
+                              className="h-1.5 w-full rounded-full opacity-15"
+                              style={{ backgroundColor: activeMode === 'dark' ? '#e5e7eb' : previewOpt.swatches.sidebar }}
+                            />
+                            <div
+                              className="h-1.5 w-3/4 rounded-full opacity-15"
+                              style={{ backgroundColor: activeMode === 'dark' ? '#e5e7eb' : previewOpt.swatches.sidebar }}
+                            />
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="flex flex-1 flex-col justify-between bg-[var(--app-surface)] p-3.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-semibold text-[var(--app-ink)]">
+                              {family.name}
+                            </div>
+                            <p className="mt-0.5 text-[11px] leading-snug text-[var(--app-ink-muted)]">
+                              {family.description}
+                            </p>
+                          </div>
+                          {familySelected && (
+                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 dark:text-teal-300" />
+                          )}
+                        </div>
+
+                        {/* Paired Day / Dusk selector for this theme family */}
+                        <div className="mt-3 grid grid-cols-2 gap-1.5 border-t border-[var(--app-border)]/70 pt-2.5">
+                          <button
+                            type="button"
+                            aria-pressed={daySelected}
+                            onClick={() => onChangeTheme?.(family.dayId)}
+                            className={`inline-flex items-center justify-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                              daySelected
+                                ? 'border-teal-700 bg-teal-50 text-teal-800 dark:border-teal-400 dark:bg-teal-900/40 dark:text-teal-200'
+                                : 'border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-[var(--app-ink-secondary)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)]'
+                            }`}
+                          >
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+                              style={{ backgroundColor: dayOpt.swatches.accent }}
+                              aria-hidden="true"
+                            />
+                            Day
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={duskSelected}
+                            onClick={() => onChangeTheme?.(family.duskId)}
+                            className={`inline-flex items-center justify-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                              duskSelected
+                                ? 'border-teal-700 bg-teal-50 text-teal-800 dark:border-teal-400 dark:bg-teal-900/40 dark:text-teal-200'
+                                : 'border-[var(--app-border)] bg-[var(--app-surface-muted)]/60 text-[var(--app-ink-secondary)] hover:bg-[var(--app-surface-muted)] hover:text-[var(--app-ink)]'
+                            }`}
+                          >
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/20"
+                              style={{ backgroundColor: duskOpt.swatches.sidebar }}
+                              aria-hidden="true"
+                            />
+                            Dusk
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <p className="mt-4 text-[11px] text-[var(--app-ink-muted)]">
+                Tip: The sidebar Day / Dusk toggle always keeps your selected color theme. Official PDF and Excel reports always export in crisp black-and-white / DepEd print formatting.
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {activeTab === 'advanced' && (
         <div className="space-y-6">

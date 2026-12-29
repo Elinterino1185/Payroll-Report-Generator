@@ -130,9 +130,9 @@ const MANUAL_SECTIONS: ManualSection[] = [
               'Keep it on Offline Mode while doing normal DTR work—your data stays safely on your own computer. Switch to Online Mode when emailing DTRs, reading camera photos of DTRs, receiving release note pop-ups, sending developer inquiries, or checking for app updates.',
           },
           {
-            lead: 'Day / Dusk & 6 selectable themes',
+            lead: 'Day / Dusk & 8 paired color themes',
             detail:
-              'Use the quick Day / Dusk toggle at the bottom-left anytime, or open School Settings → Appearance & Theme to pick from 6 comfortable color themes (Day, Dusk, Royal, Parchment, Midnight, and Graphite).',
+              'Use the quick Day / Dusk toggle at the bottom-left anytime—it keeps your chosen color theme while switching brightness. Open School Settings → Appearance & Theme to pick from 8 themes (Pine Ledger, DepEd Royal, Warm Parchment, Midnight Indigo, Minimal Graphite, Burgundy Archive, Coastal Slate, and Olive Studio), each with its own Day and Dusk mode.',
           },
           {
             lead: 'Contact Developer & Release Notes pop-up',
@@ -656,7 +656,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Appearance & Theme',
             detail:
-              'Pick from 6 eye-comfort themes (Day, Dusk, Royal, Parchment, Midnight, and Graphite) with live preview cards. Your chosen theme applies immediately across the whole workspace.',
+              'Pick from 8 eye-comfort theme families (Pine Ledger, DepEd Royal, Warm Parchment, Midnight Indigo, Minimal Graphite, Burgundy Archive, Coastal Slate, and Olive Studio), each with paired Day and Dusk modes and live preview cards. Your chosen theme applies immediately across the whole workspace.',
           },
           {
             lead: 'Rules & Holidays',

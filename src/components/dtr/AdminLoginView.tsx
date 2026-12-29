@@ -21,7 +21,7 @@ import {
   SECURITY_QUESTION_PRESETS,
   setupAdminAccount,
 } from '../../utils/adminAuth';
-import { AppThemeId, isDarkTheme } from '../../utils/themes';
+import { AppThemeId, isDarkTheme, switchThemeMode } from '../../utils/themes';
 
 interface AdminLoginViewProps {
   settings: SchoolSettings;
@@ -241,7 +241,7 @@ export function AdminLoginView({
       <div className="fixed top-4 right-4 z-10 inline-flex items-center rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] p-0.5 shadow-xs">
         <button
           type="button"
-          onClick={() => onChangeTheme('day')}
+          onClick={() => onChangeTheme(switchThemeMode(theme, 'light'))}
           aria-pressed={!isDarkTheme(theme)}
           className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
             !isDarkTheme(theme)
@@ -254,7 +254,7 @@ export function AdminLoginView({
         </button>
         <button
           type="button"
-          onClick={() => onChangeTheme('dusk')}
+          onClick={() => onChangeTheme(switchThemeMode(theme, 'dark'))}
           aria-pressed={isDarkTheme(theme)}
           className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
             isDarkTheme(theme)
