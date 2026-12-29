@@ -291,6 +291,84 @@ export function timeToMinutes(hhmm: string): number | null {
 }
 
 /**
+ * Guard against column-shifted daytime Form 48 DTR rows (e.g. when a shaded A.M. Arrival
+ * cell causes parsers to emit [amOut, pmIn, pmOut, amIn] instead of [amIn, amOut, pmIn, pmOut]).
+ * Rows whose filled punches are already chronological, or genuine overnight shifts, are untouched.
+ */
+export function repairOutOfOrderDtrPunches(punches: {
+  amIn: string;
+  amOut: string;
+  pmIn: string;
+  pmOut: string;
+}): { amIn: string; amOut: string; pmIn: string; pmOut: string } {
+  const slots = [
+    punches.amIn || '',
+    punches.amOut || '',
+    punches.pmIn || '',
+    punches.pmOut || '',
+  ];
+  const occupied: { time: string; mins: number }[] = [];
+  for (const s of slots) {
+    const m = timeToMinutes(s);
+    if (s && m !== null) {
+      occupied.push({ time: s, mins: m });
+    }
+  }
+  if (occupied.length < 2) return punches;
+
+  let outOfOrder = false;
+  for (let i = 1; i < occupied.length; i++) {
+    if (occupied[i].mins < occupied[i - 1].mins) {
+      outOfOrder = true;
+      break;
+    }
+  }
+  if (!outOfOrder) return punches;
+
+  // Preserve genuine overnight shifts (evening arrival >= 18:00, morning departure <= 08:00, no midday punch)
+  const firstMins = occupied[0].mins;
+  const lastMins = occupied[occupied.length - 1].mins;
+  const hasMiddayPunch = occupied.some((o) => o.mins >= 10 * 60 && o.mins < 17 * 60);
+  if (!hasMiddayPunch && firstMins >= 18 * 60 && lastMins <= 8 * 60) {
+    return punches;
+  }
+
+  const sorted = [...occupied].sort((a, b) => a.mins - b.mins);
+  if (sorted.length >= 4) {
+    return {
+      amIn: sorted[0].time,
+      amOut: sorted[1].time,
+      pmIn: sorted[2].time,
+      pmOut: sorted[3].time,
+    };
+  }
+  if (sorted.length === 3) {
+    const m0 = sorted[0].mins;
+    const m1 = sorted[1].mins;
+    const m2 = sorted[2].mins;
+    if (m0 >= 11 * 60 + 30) {
+      return { amIn: '', amOut: sorted[0].time, pmIn: sorted[1].time, pmOut: sorted[2].time };
+    }
+    if (m1 < 12 * 60 && m2 >= 13 * 60) {
+      return { amIn: sorted[0].time, amOut: sorted[1].time, pmIn: '', pmOut: sorted[2].time };
+    }
+    if (m1 >= 12 * 60 && m2 >= 13 * 60 && m2 - m1 >= 60) {
+      return { amIn: sorted[0].time, amOut: '', pmIn: sorted[1].time, pmOut: sorted[2].time };
+    }
+    return { amIn: sorted[0].time, amOut: sorted[1].time, pmIn: sorted[2].time, pmOut: '' };
+  }
+  const m0 = sorted[0].mins;
+  const m1 = sorted[1].mins;
+  if (m0 >= 12 * 60) {
+    return { amIn: '', amOut: '', pmIn: sorted[0].time, pmOut: sorted[1].time };
+  }
+  if (m1 < 12 * 60 + 30) {
+    return { amIn: sorted[0].time, amOut: sorted[1].time, pmIn: '', pmOut: '' };
+  }
+  return { amIn: sorted[0].time, amOut: '', pmIn: '', pmOut: sorted[1].time };
+}
+
+/**
  * Format "HH:MM" (24h) into readable 12-hour format e.g. "7:05 AM" or "4:15 PM".
  */
 export function formatTime12h(hhmm: string): string {

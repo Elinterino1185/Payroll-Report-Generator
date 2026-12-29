@@ -59,6 +59,7 @@ import {
   getWeekdayKey,
   MONTH_NAMES,
   normalizeTimeString,
+  repairOutOfOrderDtrPunches,
 } from './utils/dtrEngine';
 import {
   exportAllReportsExcel,
@@ -1325,12 +1326,18 @@ export default function App() {
         if (row.day < 1 || row.day > 31) continue;
         const remarkUpper = (row.rawRemark || '').trim().toUpperCase();
         if (remarkUpper === 'SATURDAY' || remarkUpper === 'SUNDAY') continue;
-        nextEntries[row.day] = {
-          day: row.day,
+        const repaired = repairOutOfOrderDtrPunches({
           amIn: normalizeTimeString(row.amIn),
           amOut: normalizeTimeString(row.amOut),
           pmIn: normalizeTimeString(row.pmIn),
           pmOut: normalizeTimeString(row.pmOut),
+        });
+        nextEntries[row.day] = {
+          day: row.day,
+          amIn: repaired.amIn,
+          amOut: repaired.amOut,
+          pmIn: repaired.pmIn,
+          pmOut: repaired.pmOut,
           rawRemark: row.rawRemark || '',
           excuseType: 'none',
         };

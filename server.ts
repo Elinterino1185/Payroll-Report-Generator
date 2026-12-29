@@ -1545,14 +1545,90 @@ function normalizeServerDtrTime(raw: string): string {
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
+function serverTimeToMinutes(hhmm: string): number | null {
+  if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return null;
+  const [h, m] = hhmm.split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return h * 60 + m;
+}
+
+function repairServerOutOfOrderDtrPunches(punches: {
+  amIn: string;
+  amOut: string;
+  pmIn: string;
+  pmOut: string;
+}): { amIn: string; amOut: string; pmIn: string; pmOut: string } {
+  const slots = [punches.amIn, punches.amOut, punches.pmIn, punches.pmOut];
+  const occupied: { time: string; mins: number }[] = [];
+  for (const s of slots) {
+    const m = serverTimeToMinutes(s);
+    if (s && m !== null) occupied.push({ time: s, mins: m });
+  }
+  if (occupied.length < 2) return punches;
+
+  let outOfOrder = false;
+  for (let i = 1; i < occupied.length; i++) {
+    if (occupied[i].mins < occupied[i - 1].mins) {
+      outOfOrder = true;
+      break;
+    }
+  }
+  if (!outOfOrder) return punches;
+
+  // Preserve genuine overnight shifts (evening arrival >= 18:00, morning departure <= 08:00, no midday punch)
+  const firstMins = occupied[0].mins;
+  const lastMins = occupied[occupied.length - 1].mins;
+  const hasMiddayPunch = occupied.some((o) => o.mins >= 10 * 60 && o.mins < 17 * 60);
+  if (!hasMiddayPunch && firstMins >= 18 * 60 && lastMins <= 8 * 60) {
+    return punches;
+  }
+
+  const sorted = [...occupied].sort((a, b) => a.mins - b.mins);
+  if (sorted.length >= 4) {
+    return {
+      amIn: sorted[0].time,
+      amOut: sorted[1].time,
+      pmIn: sorted[2].time,
+      pmOut: sorted[3].time,
+    };
+  }
+  if (sorted.length === 3) {
+    const m0 = sorted[0].mins;
+    const m1 = sorted[1].mins;
+    const m2 = sorted[2].mins;
+    if (m0 >= 11 * 60 + 30) {
+      return { amIn: '', amOut: sorted[0].time, pmIn: sorted[1].time, pmOut: sorted[2].time };
+    }
+    if (m1 < 12 * 60 && m2 >= 13 * 60) {
+      return { amIn: sorted[0].time, amOut: sorted[1].time, pmIn: '', pmOut: sorted[2].time };
+    }
+    if (m1 >= 12 * 60 && m2 >= 13 * 60 && m2 - m1 >= 60) {
+      return { amIn: sorted[0].time, amOut: '', pmIn: sorted[1].time, pmOut: sorted[2].time };
+    }
+    return { amIn: sorted[0].time, amOut: sorted[1].time, pmIn: sorted[2].time, pmOut: '' };
+  }
+  const m0 = sorted[0].mins;
+  const m1 = sorted[1].mins;
+  if (m0 >= 12 * 60) {
+    return { amIn: '', amOut: '', pmIn: sorted[0].time, pmOut: sorted[1].time };
+  }
+  if (m1 < 12 * 60 + 30) {
+    return { amIn: sorted[0].time, amOut: sorted[1].time, pmIn: '', pmOut: '' };
+  }
+  return { amIn: sorted[0].time, amOut: '', pmIn: '', pmOut: sorted[1].time };
+}
+
 function parseCompactRowLine(line: string): NormalizedDtrEntry | null {
   const parts = String(line || '').split('|');
   const day = Number((parts[0] || '').trim());
   if (!Number.isInteger(day) || day < 1 || day > 31) return null;
-  const amIn = normalizeServerDtrTime(parts[1] || '');
-  const amOut = normalizeServerDtrTime(parts[2] || '');
-  const pmIn = normalizeServerDtrTime(parts[3] || '');
-  const pmOut = normalizeServerDtrTime(parts[4] || '');
+  const repaired = repairServerOutOfOrderDtrPunches({
+    amIn: normalizeServerDtrTime(parts[1] || ''),
+    amOut: normalizeServerDtrTime(parts[2] || ''),
+    pmIn: normalizeServerDtrTime(parts[3] || ''),
+    pmOut: normalizeServerDtrTime(parts[4] || ''),
+  });
+  const { amIn, amOut, pmIn, pmOut } = repaired;
   const rawRemark = parts.slice(5).join('|').trim();
   const cleanRemark = /^[-–—]+$/.test(rawRemark) ? '' : rawRemark;
   const hasPunch = Boolean(amIn || amOut || pmIn || pmOut);
@@ -1610,6 +1686,7 @@ app.post('/api/parse-dtr', requireAdminAuth, largeJsonParser, async (req: Reques
         : nowDate.getFullYear();
     const cacheKey = crypto
       .createHash('sha256')
+      .update('v2:')
       .update(base64Data)
       .update(`:${defaultMonth}:${defaultYear}`)
       .digest('hex');
@@ -1635,8 +1712,11 @@ RULES:
 1. If TWO identical copies appear side-by-side (LEFT and RIGHT), read ONLY the LEFT copy and ignore the RIGHT copy completely.
 2. Copy employeeName and empNo verbatim as printed ("" if missing). Read the exact printed Month (1-12) and 4-digit Year from the "For the Month of ..." header; use ${defaultMonth}/${defaultYear} only if no month/year is printed.
 3. For each day 1-31 that has ANY punch OR non-weekend remark (OB, Holiday, Leave, SL, VL, Absent, Travel, Suspended, Power Interruption), emit ONE compact pipe-delimited string in "rows":
-   "day|amIn|amOut|pmIn|pmOut|remark"
-   - Copy EVERY printed time VERBATIM including seconds and AM/PM if printed (e.g. "3|06:52:52 AM|11:19:04 AM|11:33:29 AM|04:16:50 PM|"). Do NOT convert AM/PM or drop seconds yourself — copy exact digits as printed.
+   "day|A.M. Arrival|A.M. Departure|P.M. Arrival|P.M. Departure|remark"
+   - Read columns strictly LEFT-TO-RIGHT: Day, A.M. Arrival (even if lightly shaded gray!), A.M. Departure, P.M. Arrival, P.M. Departure. Do NOT skip a shaded A.M. Arrival cell or move it to P.M. Departure!
+   - For standard daytime rows, times increase strictly left-to-right (amIn < amOut <= pmIn < pmOut).
+   - Ignore the rightmost UNDERTIME Hrs / Min columns completely.
+   - Copy EVERY printed time VERBATIM including seconds and AM/PM if printed (e.g. "3|06:40:51 AM|11:21:31 AM|11:52:22 AM|02:40:12 PM|"). Do NOT convert AM/PM or drop seconds yourself — copy exact digits as printed.
    - Blank/"-" cells -> leave empty between pipes (e.g. "8|||||Regular Holiday").
    - OMIT completely blank rows AND pure Saturday/Sunday rows with no punches or special remarks.`;
 
@@ -1736,7 +1816,7 @@ RULES:
       for (let i = 0; i < primaryBackoffs.length; i++) {
         if (primaryBackoffs[i] > 0) await sleep(primaryBackoffs[i]);
         try {
-          interaction = await runModel(primaryModel, 'minimal', needFreshClient);
+          interaction = await runModel(primaryModel, 'low', needFreshClient);
           needFreshClient = false;
           break;
         } catch (err: unknown) {

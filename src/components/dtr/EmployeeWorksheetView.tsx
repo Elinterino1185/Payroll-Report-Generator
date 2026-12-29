@@ -1431,24 +1431,17 @@ export function EmployeeWorksheetView({
                                 className="w-[86px] rounded border border-teal-600 bg-[var(--app-surface)] px-1 py-0.5 font-mono text-[11px] text-[var(--app-ink)] focus:outline-none dark:border-teal-400"
                               />
                             ) : (
-                              <>
-                                <div
-                                  className={`font-mono text-[11px] tabular-nums ${
-                                    variance
-                                      ? 'font-bold text-rose-700 dark:text-rose-200'
-                                      : formatted
-                                      ? 'text-[var(--app-ink)]'
-                                      : 'text-amber-700/60 dark:text-amber-300/60'
-                                  }`}
-                                >
-                                  {formatted || '—'}
-                                </div>
-                                {variance && (
-                                  <div className="font-mono text-[9px] font-semibold leading-none text-rose-700 dark:text-rose-300 tabular-nums">
-                                    {variance.label}
-                                  </div>
-                                )}
-                              </>
+                              <div
+                                className={`font-mono text-[11px] tabular-nums ${
+                                  variance
+                                    ? 'font-bold text-rose-700 dark:text-rose-200'
+                                    : formatted
+                                    ? 'text-[var(--app-ink)]'
+                                    : 'text-amber-700/60 dark:text-amber-300/60'
+                                }`}
+                              >
+                                {formatted || '—'}
+                              </div>
                             )}
                           </td>
                         );

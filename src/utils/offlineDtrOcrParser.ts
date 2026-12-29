@@ -1,7 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createWorker, OEM, type Worker as TesseractWorker } from 'tesseract.js';
 import type { ParsedDtrRecordFromApi } from '../types/dtr';
-import { MONTH_NAMES, normalizeTimeString } from './dtrEngine';
+import { MONTH_NAMES, normalizeTimeString, repairOutOfOrderDtrPunches } from './dtrEngine';
 
 type ParsedDtrEntryFromApi = ParsedDtrRecordFromApi['entries'][number];
 
@@ -446,31 +446,31 @@ function assignTimesByColumnsOrOrder(
       slots[bestCol] = adjusted[i];
     }
     if (allClean) {
-      return {
+      return repairOutOfOrderDtrPunches({
         amIn: slots[0],
         amOut: slots[1],
         pmIn: slots[2],
         pmOut: slots[3],
-      };
+      });
     }
   }
 
   if (adjusted.length >= 4) {
-    return { amIn: adjusted[0], amOut: adjusted[1], pmIn: adjusted[2], pmOut: adjusted[3] };
+    return repairOutOfOrderDtrPunches({ amIn: adjusted[0], amOut: adjusted[1], pmIn: adjusted[2], pmOut: adjusted[3] });
   }
   if (adjusted.length === 3) {
     const m0 = toMins(adjusted[0]);
     const m2 = toMins(adjusted[2]);
-    if (m0 >= 11 * 60 + 30) return { amIn: '', amOut: adjusted[0], pmIn: adjusted[1], pmOut: adjusted[2] };
-    if (m2 >= 13 * 60) return { amIn: adjusted[0], amOut: adjusted[1], pmIn: '', pmOut: adjusted[2] };
-    return { amIn: adjusted[0], amOut: adjusted[1], pmIn: adjusted[2], pmOut: '' };
+    if (m0 >= 11 * 60 + 30) return repairOutOfOrderDtrPunches({ amIn: '', amOut: adjusted[0], pmIn: adjusted[1], pmOut: adjusted[2] });
+    if (m2 >= 13 * 60) return repairOutOfOrderDtrPunches({ amIn: adjusted[0], amOut: adjusted[1], pmIn: '', pmOut: adjusted[2] });
+    return repairOutOfOrderDtrPunches({ amIn: adjusted[0], amOut: adjusted[1], pmIn: adjusted[2], pmOut: '' });
   }
   if (adjusted.length === 2) {
     const m0 = toMins(adjusted[0]);
     const m1 = toMins(adjusted[1]);
-    if (m0 >= 12 * 60) return { amIn: '', amOut: '', pmIn: adjusted[0], pmOut: adjusted[1] };
-    if (m1 < 12 * 60 + 30) return { amIn: adjusted[0], amOut: adjusted[1], pmIn: '', pmOut: '' };
-    return { amIn: adjusted[0], amOut: '', pmIn: '', pmOut: adjusted[1] };
+    if (m0 >= 12 * 60) return repairOutOfOrderDtrPunches({ amIn: '', amOut: '', pmIn: adjusted[0], pmOut: adjusted[1] });
+    if (m1 < 12 * 60 + 30) return repairOutOfOrderDtrPunches({ amIn: adjusted[0], amOut: adjusted[1], pmIn: '', pmOut: '' });
+    return repairOutOfOrderDtrPunches({ amIn: adjusted[0], amOut: '', pmIn: '', pmOut: adjusted[1] });
   }
   const m0 = toMins(adjusted[0]);
   return m0 >= 12 * 60
