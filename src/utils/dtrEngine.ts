@@ -41,18 +41,22 @@ export function formatCreditValue(val?: number): string {
 }
 
 function buildCreditSnapshot(
-  beginningRaw: number | undefined,
+  baseBeginningRaw: number | undefined,
   deducted: number,
   meta?: {
     entitled?: boolean;
     annualCap?: number;
     isNonCumulative?: boolean;
     isDefaulted?: boolean;
+    priorDeducted?: number;
   }
 ) {
   const cleanDed = roundCreditValue(Math.max(0, deducted));
+  const cleanPrior = roundCreditValue(Math.max(0, meta?.priorDeducted || 0));
   if (meta?.entitled === false) {
     return {
+      baseBeginning: undefined,
+      priorDeducted: 0,
       beginning: undefined,
       deducted: cleanDed,
       remaining: undefined,
@@ -64,9 +68,13 @@ function buildCreditSnapshot(
     };
   }
   const hasBeginning =
-    typeof beginningRaw === 'number' && Number.isFinite(beginningRaw) && beginningRaw >= 0;
+    typeof baseBeginningRaw === 'number' &&
+    Number.isFinite(baseBeginningRaw) &&
+    baseBeginningRaw >= 0;
   if (!hasBeginning) {
     return {
+      baseBeginning: undefined,
+      priorDeducted: cleanPrior,
       beginning: undefined,
       deducted: cleanDed,
       remaining: undefined,
@@ -77,9 +85,12 @@ function buildCreditSnapshot(
       isDefaulted: false,
     };
   }
-  const cleanBeg = roundCreditValue(beginningRaw);
+  const cleanBase = roundCreditValue(baseBeginningRaw);
+  const cleanBeg = roundCreditValue(Math.max(0, cleanBase - cleanPrior));
   const diff = roundCreditValue(cleanBeg - cleanDed);
   return {
+    baseBeginning: cleanBase,
+    priorDeducted: cleanPrior,
     beginning: cleanBeg,
     deducted: cleanDed,
     remaining: diff >= 0 ? diff : 0,
@@ -1147,7 +1158,8 @@ export function computeEmployeeAttendance(
   sheet: EmployeeMonthlySheet | undefined,
   month: number,
   year: number,
-  settings: SchoolSettings
+  settings: SchoolSettings,
+  allSheetsByMonth?: Record<string, Record<string, EmployeeMonthlySheet>>
 ): ComputedEmployeeSummary {
   const daysInMonth = getDaysInMonth(year, month);
   const monthKey = getMonthKey(year, month);
@@ -1798,6 +1810,75 @@ export function computeEmployeeAttendance(
     Number.isFinite(employee.soloParentCredits) &&
     employee.soloParentCredits >= 0;
 
+  // Sum prior-month paid leave deductions across allSheetsByMonth so balances run dynamically:
+  // - Cumulative earned credits (VSC, VL, SL, FL->VL): all strictly earlier months across years
+  // - Non-cumulative annual leaves (WL, SPL, Solo Parent): strictly earlier months within the SAME calendar year only (reset Jan 1)
+  let priorSlWithPayDays = 0;
+  let priorVlWithPayDays = 0;
+  let priorForcedLeaveDays = 0;
+  let priorWellnessDays = 0;
+  let priorSplDays = 0;
+  let priorSoloParentDays = 0;
+
+  if (allSheetsByMonth) {
+    for (const [key, mSheets] of Object.entries(allSheetsByMonth)) {
+      const mMatch = key.match(/^(\d{4})-(\d{2})$/);
+      if (!mMatch) continue;
+      const y = Number(mMatch[1]);
+      const m = Number(mMatch[2]);
+      if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) continue;
+      const isBeforeCurrent = y < year || (y === year && m < month);
+      if (!isBeforeCurrent) continue;
+
+      const priorSheet = mSheets?.[employee.id];
+      const priorEntries = priorSheet?.entries;
+      if (!priorEntries) continue;
+
+      const priorHolidaySet = new Set<number>();
+      (settings.holidaysByMonth[key] || []).forEach((h) => {
+        if (doesHolidayApplyToEmployee(h, employee)) {
+          priorHolidaySet.add(h.day);
+        }
+      });
+
+      const priorDaysInMonth = getDaysInMonth(y, m);
+      const isSameYear = y === year;
+
+      for (const [dayKey, rawEntry] of Object.entries(priorEntries)) {
+        const d = Number(dayKey);
+        if (!Number.isInteger(d) || d < 1 || d > priorDaysInMonth || !rawEntry) continue;
+        const dow = new Date(y, m - 1, d).getDay();
+        if (dow === 0 || dow === 6) continue;
+        if (priorHolidaySet.has(d)) continue;
+
+        const effectiveExcuse =
+          rawEntry.excuseType && rawEntry.excuseType !== 'none'
+            ? rawEntry.excuseType
+            : detectExcuseFromRemark(rawEntry.rawRemark || '');
+        if (effectiveExcuse !== 'leave') continue;
+
+        const matchedLeave = matchCscLeaveByRemark(rawEntry.rawRemark || '');
+        if (!matchedLeave || !matchedLeave.withPay) continue;
+
+        if (matchedLeave.id === 'sl_paid') {
+          priorSlWithPayDays += 1;
+        } else if (matchedLeave.id === 'vl_paid') {
+          priorVlWithPayDays += 1;
+        } else if (matchedLeave.id === 'fl') {
+          priorForcedLeaveDays += 1;
+        } else if (isSameYear) {
+          if (matchedLeave.id === 'wellness') {
+            priorWellnessDays += 1;
+          } else if (matchedLeave.id === 'spl') {
+            priorSplDays += 1;
+          } else if (matchedLeave.id === 'solo_parent') {
+            priorSoloParentDays += 1;
+          }
+        }
+      }
+    }
+  }
+
   const isNonTeaching = empCategory === 'non_teaching';
   const leaveCredits = {
     category: empCategory,
@@ -1811,20 +1892,29 @@ export function computeEmployeeAttendance(
     vsc: buildCreditSnapshot(
       employee.vscCredits,
       !isNonTeaching ? slWithPayDays : 0,
-      { entitled: !isNonTeaching }
+      {
+        entitled: !isNonTeaching,
+        priorDeducted: !isNonTeaching ? priorSlWithPayDays : 0,
+      }
     ),
     // Per CSC Rule XVI Sec. 25, Forced Leave (FL) is deducted from Vacation Leave credits
     vl: buildCreditSnapshot(
       employee.vlCredits,
       isNonTeaching ? vlWithPayDays + forcedLeaveDays : 0,
-      { entitled: isNonTeaching }
+      {
+        entitled: isNonTeaching,
+        priorDeducted: isNonTeaching ? priorVlWithPayDays + priorForcedLeaveDays : 0,
+      }
     ),
     sl: buildCreditSnapshot(
       employee.slCredits,
       isNonTeaching ? slWithPayDays : 0,
-      { entitled: isNonTeaching }
+      {
+        entitled: isNonTeaching,
+        priorDeducted: isNonTeaching ? priorSlWithPayDays : 0,
+      }
     ),
-    // CSC MC 01 s. 2026 / DepEd DO 002 s. 2026: 5 days/yr for ALL personnel (non-cumulative)
+    // CSC MC 01 s. 2026 / DepEd DO 002 s. 2026: 5 days/yr for ALL personnel (non-cumulative, resets Jan 1)
     wellness: buildCreditSnapshot(
       hasCustomWellness ? employee.wellnessCredits : CSC_ANNUAL_ENTITLEMENTS.wellness,
       wellnessDays,
@@ -1833,9 +1923,10 @@ export function computeEmployeeAttendance(
         annualCap: CSC_ANNUAL_ENTITLEMENTS.wellness,
         isNonCumulative: true,
         isDefaulted: !hasCustomWellness,
+        priorDeducted: priorWellnessDays,
       }
     ),
-    // CSC Rule XVI Sec. 21: 3 days/yr non-cumulative, Non-Teaching only (separate from VL/SL)
+    // CSC Rule XVI Sec. 21: 3 days/yr non-cumulative, Non-Teaching only (separate from VL/SL, resets Jan 1)
     spl: buildCreditSnapshot(
       isNonTeaching
         ? hasCustomSpl
@@ -1848,9 +1939,10 @@ export function computeEmployeeAttendance(
         annualCap: CSC_ANNUAL_ENTITLEMENTS.spl,
         isNonCumulative: true,
         isDefaulted: isNonTeaching && !hasCustomSpl,
+        priorDeducted: isNonTeaching ? priorSplDays : 0,
       }
     ),
-    // RA 8972 / RA 11861: 7 working days/yr non-cumulative, Solo Parent ID holders only
+    // RA 8972 / RA 11861: 7 working days/yr non-cumulative, Solo Parent ID holders only (resets Jan 1)
     soloParent: buildCreditSnapshot(
       empIsSoloParent
         ? hasCustomSolo
@@ -1863,6 +1955,7 @@ export function computeEmployeeAttendance(
         annualCap: CSC_ANNUAL_ENTITLEMENTS.soloParent,
         isNonCumulative: true,
         isDefaulted: empIsSoloParent && !hasCustomSolo,
+        priorDeducted: empIsSoloParent ? priorSoloParentDays : 0,
       }
     ),
   };

@@ -866,11 +866,20 @@ export default function App() {
           activeMonthSheets[emp.id],
           month,
           year,
-          settings
+          settings,
+          sheetsByMonth
         )
       ),
-    [employees, activeMonthSheets, month, year, settings]
+    [employees, activeMonthSheets, month, year, settings, sheetsByMonth]
   );
+
+  const creditBalancesByEmpId = useMemo(() => {
+    const map: Record<string, (typeof summaries)[number]['leaveCredits']> = {};
+    for (const s of summaries) {
+      map[s.employee.id] = s.leaveCredits;
+    }
+    return map;
+  }, [summaries]);
 
   const otherPeriodsWithDtrs = useMemo(() => {
     const validIds = new Set(employees.map((e) => e.id));
@@ -951,7 +960,8 @@ export default function App() {
               targetMonthSheets[emp.id],
               targetM,
               targetY,
-              settings
+              settings,
+              sheetsByMonth
             )
           );
 
@@ -2747,6 +2757,8 @@ export default function App() {
             {section === 'dataset' && (
               <DataSetView
                 employees={employees}
+                creditBalancesByEmpId={creditBalancesByEmpId}
+                periodLabel={`${MONTH_NAMES[month - 1]} ${year}`}
                 defaultPeraAca={settings.defaultPeraAca}
                 dataSetStartRow={dataSetStartRow}
                 dataSetEndRow={dataSetEndRow}

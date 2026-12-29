@@ -394,7 +394,7 @@ const MANUAL_SECTIONS: ManualSection[] = [
           {
             lead: 'Automatic Leave / Service Credits Deduction',
             detail:
-              'Every worksheet includes a Leave & Service Credits Status card matching CSC Omnibus Rules on Leave: SL-WP deducts from VSC (Teachers) or SL (Non-Teaching); VL-WP and Forced Leave (FL) deduct from VL (Non-Teaching); Wellness Leave (5d/yr, max 3 consecutive) applies to all staff; SPL (3d/yr) applies to Non-Teaching only; and Solo Parent Leave (7d/yr) appears only when Solo Parent is set to Yes. Shortfall warnings appear whenever tagged days exceed the balance.',
+              'Every worksheet includes a Leave & Service Credits Status card matching CSC Omnibus Rules on Leave: SL-WP deducts from VSC (Teachers) or SL (Non-Teaching); VL-WP and Forced Leave (FL) deduct from VL (Non-Teaching); Wellness Leave (5d/yr, max 3 consecutive) applies to all staff; SPL (3d/yr) applies to Non-Teaching only; and Solo Parent Leave (7d/yr) appears only when Solo Parent is set to Yes. Balances carry forward automatically across months and update live whenever earlier months are edited (VSC/VL/SL cumulative; WL, SPL, and Solo Parent reset every January 1). Shortfall warnings appear whenever tagged days exceed the available balance.',
           },
         ],
       },

@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import {
   CivilStatus,
+  CreditBalanceSnapshot,
   Department,
+  EmployeeLeaveCreditsStatus,
   Gender,
   PayrollGroup,
   PersonnelCategory,
@@ -31,6 +33,8 @@ import {
 
 interface DataSetViewProps {
   employees: SchoolEmployee[];
+  creditBalancesByEmpId?: Record<string, EmployeeLeaveCreditsStatus>;
+  periodLabel?: string;
   defaultPeraAca: number;
   dataSetStartRow: number;
   dataSetEndRow: number | null;
@@ -51,6 +55,8 @@ const WEEKDAYS: { key: WeekdayKey; label: string }[] = [
 
 export function DataSetView({
   employees,
+  creditBalancesByEmpId,
+  periodLabel,
   defaultPeraAca,
   dataSetStartRow,
   dataSetEndRow,
@@ -304,7 +310,14 @@ export function DataSetView({
                 <th className="px-3 py-2.5">Dept.</th>
                 <th className="px-3 py-2.5 whitespace-nowrap">Form 7 Sheet</th>
                 <th className="px-3 py-2.5 text-right">Monthly Salary</th>
-                <th className="px-3 py-2.5 whitespace-nowrap">Credits</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">
+                  Credits
+                  {periodLabel ? (
+                    <span className="ml-1 font-normal text-[10px] text-[var(--app-ink-muted)]">
+                      ({periodLabel})
+                    </span>
+                  ) : null}
+                </th>
                 <th className="px-3 py-2.5">Mon Schedule</th>
                 <th className="px-3 py-2.5">Fri Schedule</th>
                 <th className="px-4 py-2.5 text-right">Actions</th>
@@ -372,35 +385,84 @@ export function DataSetView({
                     {formatPHP(emp.basicMonthlySalary)}
                   </td>
                   <td className="px-3 py-2.5 font-mono text-[11px] text-[var(--app-ink-secondary)] tabular-nums whitespace-nowrap">
-                    {resolvePersonnelCategory(emp) === 'non_teaching' ? (
-                      <span>
-                        VL: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.vlCredits)}</strong>
-                        {' · '}
-                        SL: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.slCredits)}</strong>
-                        {' · '}
-                        SPL: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.splCredits ?? 3)}</strong>
-                        {' · '}
-                        WL: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.wellnessCredits ?? 5)}</strong>
-                        {emp.isSoloParent && (
-                          <>
+                    {(() => {
+                      const lc = creditBalancesByEmpId?.[emp.id];
+                      const formatItem = (
+                        label: string,
+                        snap: CreditBalanceSnapshot | undefined,
+                        fallback: number | undefined,
+                        accent?: boolean
+                      ) => {
+                        const value = snap ? snap.remaining : fallback;
+                        const hasDed = Boolean(
+                          snap && ((snap.priorDeducted || 0) > 0 || snap.deducted > 0)
+                        );
+                        const hasShortfall = Boolean(snap && snap.shortfall > 0);
+                        const tip =
+                          snap && hasDed
+                            ? `${label}: Start ${formatCreditValue(snap.baseBeginning)} | Prior −${formatCreditValue(snap.priorDeducted)} | This mo −${formatCreditValue(snap.deducted)} | Bal ${formatCreditValue(snap.remaining)}${hasShortfall ? ` (Short ${formatCreditValue(snap.shortfall)})` : ''}`
+                            : undefined;
+                        return (
+                          <span title={tip}>
+                            {label}:{' '}
+                            <strong
+                              className={
+                                hasShortfall
+                                  ? 'text-rose-700 dark:text-rose-300'
+                                  : accent
+                                  ? 'text-teal-800 dark:text-teal-300'
+                                  : 'text-[var(--app-ink)]'
+                              }
+                            >
+                              {formatCreditValue(value)}
+                            </strong>
+                          </span>
+                        );
+                      };
+
+                      if (resolvePersonnelCategory(emp) === 'non_teaching') {
+                        return (
+                          <span>
+                            {formatItem('VL', lc?.vl, emp.vlCredits)}
                             {' · '}
-                            SP: <strong className="text-teal-800 dark:text-teal-300">{formatCreditValue(emp.soloParentCredits ?? 7)}</strong>
-                          </>
-                        )}
-                      </span>
-                    ) : (
-                      <span>
-                        VSC: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.vscCredits)}</strong>
-                        {' · '}
-                        WL: <strong className="text-[var(--app-ink)]">{formatCreditValue(emp.wellnessCredits ?? 5)}</strong>
-                        {emp.isSoloParent && (
-                          <>
+                            {formatItem('SL', lc?.sl, emp.slCredits)}
                             {' · '}
-                            SP: <strong className="text-teal-800 dark:text-teal-300">{formatCreditValue(emp.soloParentCredits ?? 7)}</strong>
-                          </>
-                        )}
-                      </span>
-                    )}
+                            {formatItem('SPL', lc?.spl, emp.splCredits ?? 3)}
+                            {' · '}
+                            {formatItem('WL', lc?.wellness, emp.wellnessCredits ?? 5)}
+                            {emp.isSoloParent && (
+                              <>
+                                {' · '}
+                                {formatItem(
+                                  'SP',
+                                  lc?.soloParent,
+                                  emp.soloParentCredits ?? 7,
+                                  true
+                                )}
+                              </>
+                            )}
+                          </span>
+                        );
+                      }
+                      return (
+                        <span>
+                          {formatItem('VSC', lc?.vsc, emp.vscCredits)}
+                          {' · '}
+                          {formatItem('WL', lc?.wellness, emp.wellnessCredits ?? 5)}
+                          {emp.isSoloParent && (
+                            <>
+                              {' · '}
+                              {formatItem(
+                                'SP',
+                                lc?.soloParent,
+                                emp.soloParentCredits ?? 7,
+                                true
+                              )}
+                            </>
+                          )}
+                        </span>
+                      );
+                    })()}
                   </td>
                   <td className="px-3 py-2.5 font-mono text-[11px] text-[var(--app-ink-secondary)] whitespace-nowrap">
                     {resolveScheduleType(emp) === 'flextime' ? (
@@ -730,6 +792,9 @@ export function DataSetView({
 
                 {/* Leave / Service Credits (CSC Omnibus Rules on Leave) */}
                 <div className="mt-3 border-t border-[var(--app-border)] pt-3 space-y-3">
+                  <p className="text-[10px] text-[var(--app-ink-muted)]">
+                    Base starting balances — automatically carry forward and deduct across months (VSC/VL/SL cumulative; WL, SPL, and Solo Parent reset Jan 1).
+                  </p>
                   {resolvePersonnelCategory(editing) === 'teaching' ? (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div>

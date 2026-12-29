@@ -244,10 +244,12 @@ export interface ComputedEmployeeSummary {
 }
 
 export interface CreditBalanceSnapshot {
-  beginning?: number;        // Undefined if not encoded yet (or not entitled)
+  baseBeginning?: number;    // Unadjusted starting balance from DataSet or statutory annual default
+  priorDeducted?: number;    // Days already deducted in earlier months (cumulative all-time for VSC/VL/SL; same-year for WL/SPL/Solo Parent)
+  beginning?: number;        // Effective beginning balance for this period after prior deductions (clamped >= 0)
   deducted: number;          // Days tagged this period
   remaining?: number;        // beginning - deducted (clamped >= 0)
-  shortfall: number;         // > 0 if deducted exceeds beginning balance
+  shortfall: number;         // > 0 if deducted exceeds effective beginning balance
   entitled?: boolean;        // False when employee is ineligible under CSC rules (e.g. Teaching SPL, non-Solo Parent)
   annualCap?: number;        // Statutory annual entitlement (WL: 5, SPL: 3, Solo Parent: 7)
   isNonCumulative?: boolean; // True for non-cumulative annual leaves (WL, SPL, Solo Parent)

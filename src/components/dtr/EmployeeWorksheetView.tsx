@@ -958,8 +958,8 @@ export function EmployeeWorksheetView({
           </div>
           <div className="text-[11px] text-[var(--app-ink-muted)]">
             {active.leaveCredits.category === 'non_teaching'
-              ? 'Per CSC Omnibus Rules on Leave · FL deducts from VL; SPL & WL are non-cumulative'
-              : 'Per CSC Omnibus Rules on Leave · Teachers earn VSC (no VL/FL/SPL); WL is 5d/yr'}
+              ? 'Balances carry forward across months · VL/SL cumulative; FL deducts from VL; SPL & WL reset Jan 1'
+              : 'Balances carry forward across months · VSC cumulative; WL & SOLO reset Jan 1'}
           </div>
         </div>
         <div className="px-4 py-3">
@@ -1080,8 +1080,15 @@ export function EmployeeWorksheetView({
                           {snap.isDefaulted ? ' · statutory default' : ''}
                         </div>
                       </div>
-                      <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--app-ink-secondary)]">
-                        <span>Beg:</span>
+                      <label
+                        className="inline-flex items-center gap-1.5 text-[11px] text-[var(--app-ink-secondary)]"
+                        title={
+                          (snap.priorDeducted || 0) > 0
+                            ? 'Base starting balance before prior-month deductions'
+                            : undefined
+                        }
+                      >
+                        <span>{(snap.priorDeducted || 0) > 0 ? 'Start:' : 'Beg:'}</span>
                         <input
                           type="number"
                           min={0}
@@ -1103,7 +1110,19 @@ export function EmployeeWorksheetView({
                         />
                       </label>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border)]/70 pt-1.5 font-mono text-xs tabular-nums">
+                    {(snap.priorDeducted || 0) > 0 && (
+                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[var(--app-ink-muted)] tabular-nums">
+                        <span>Prior: −{formatCreditValue(snap.priorDeducted)}</span>
+                        <span>
+                          Beg: <strong className="text-[var(--app-ink-secondary)]">{formatCreditValue(snap.beginning)}</strong>
+                        </span>
+                      </div>
+                    )}
+                    <div
+                      className={`${
+                        (snap.priorDeducted || 0) > 0 ? 'mt-1' : 'mt-2'
+                      } flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border)]/70 pt-1.5 font-mono text-xs tabular-nums`}
+                    >
                       <span
                         className={
                           snap.deducted > 0
