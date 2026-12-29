@@ -1,6 +1,11 @@
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { ParsedDtrRecordFromApi } from '../types/dtr';
-import { MONTH_NAMES, normalizeTimeString, repairOutOfOrderDtrPunches } from './dtrEngine';
+import {
+  MONTH_NAMES,
+  normalizeTimeString,
+  repairOutOfOrderDtrPunches,
+  sanitizeDtrRemark,
+} from './dtrEngine';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
@@ -338,10 +343,12 @@ function extractRecordFromLines(
     const rest = dayMatch[2].trim();
     const { times, cleanedRemainder } = parseTimeTokensFromRow(rest);
 
-    const cleanRemark = cleanedRemainder
-      .replace(/\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day|sday|nesday|rsday|urday)?\.?\b/gi, '')
-      .replace(/^[\s|\-–—:,]+|[\s|\-–—:,]+$/g, '')
-      .trim();
+    const cleanRemark = sanitizeDtrRemark(
+      cleanedRemainder
+        .replace(/\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:day|sday|nesday|rsday|urday)?\.?\b/gi, '')
+        .replace(/^[\s|\-–—:,]+|[\s|\-–—:,]+$/g, '')
+        .trim()
+    );
 
     const isPureWeekend =
       times.length === 0 && /^(?:sat(?:urday)?|sun(?:day)?)\.?$/i.test(cleanedRemainder);

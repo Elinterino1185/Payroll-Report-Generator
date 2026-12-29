@@ -60,6 +60,7 @@ import {
   MONTH_NAMES,
   normalizeTimeString,
   repairOutOfOrderDtrPunches,
+  sanitizeDtrRemark,
 } from './utils/dtrEngine';
 import {
   exportAllReportsExcel,
@@ -1338,7 +1339,7 @@ export default function App() {
           amOut: repaired.amOut,
           pmIn: repaired.pmIn,
           pmOut: repaired.pmOut,
-          rawRemark: row.rawRemark || '',
+          rawRemark: sanitizeDtrRemark(row.rawRemark || ''),
           excuseType: 'none',
         };
       }

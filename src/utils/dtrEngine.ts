@@ -368,6 +368,74 @@ export function repairOutOfOrderDtrPunches(punches: {
   return { amIn: sorted[0].time, amOut: '', pmIn: '', pmOut: sorted[1].time };
 }
 
+const VALID_SHORT_DTR_CODES = new Set([
+  'OB', 'TO', 'CTO', 'SL', 'VL', 'FL', 'ML', 'PL', 'SPL', 'VSC',
+  'LWOP', 'HO', 'HD', 'WFH', 'SUS', 'WP', 'NP', 'OT', 'ABS', 'HOL',
+  'AWOL', 'LV', 'SLBW', 'VAWC', 'DOC', 'MED', 'REST', 'OFF', 'DAY',
+  'SICK', 'VAC', 'WL', 'WOP', 'SWP',
+]);
+
+/**
+ * Remove OCR artifacts produced by vertical table borders, dashes, and circular watermark seals
+ * on blank Form 48 rows (e.g. "iiiITiiii", "iiiiii", "iiiBRTiiii", "iiiCo»iiii", "Bi", "Cs", "C2", "IE")
+ * while keeping legitimate DepEd/CSC leave codes, OB/CTO tags, and holiday descriptions.
+ */
+export function sanitizeDtrRemark(raw: string): string {
+  const trimmed = (raw || '').replace(/\s+/g, ' ').trim();
+  if (!trimmed) return '';
+
+  // Remove tokens that are pure dashes/punctuation, standalone digits, vertical-bar lookalikes, or OCR watermark specks
+  const cleanedTokens = trimmed
+    .split(/\s+/)
+    .map((tok) => tok.replace(/^[\s|»«•·~^_]+|[\s|»«•·~^_]+$/g, ''))
+    .filter((tok) => {
+      if (!tok) return false;
+      if (/^[-–—_|.:;,»«•·~^`'"\\\/()[\]{}]+$/.test(tok)) return false;
+      if (/^\d{1,2}$/.test(tok)) return false;
+      // Vertical border / dash misreads like "iiiITiiii", "iiiiii", "iiiBRTiiii", "iiiCo»iiii"
+      if (/(?:[iIl|!]{3,}|[|»«•·~^])/.test(tok)) return false;
+      // Classic Tesseract read of Form 48 "- - - -" dashes over shaded rows
+      if (/^(?:Bi|Bl|B1|li|il|ll|II|ii)$/i.test(tok)) return false;
+      return true;
+    });
+
+  if (cleanedTokens.length === 0) return '';
+
+  const joined = cleanedTokens
+    .join(' ')
+    .replace(/^[\s\-–—:,.;]+|[\s\-–—:,.;]+$/g, '')
+    .trim();
+  if (!joined) return '';
+
+  // Reject single short unknown tokens like "Cs", "C2", "IE", "Co", "T", "BRT"
+  if (cleanedTokens.length === 1) {
+    const upper = joined.toUpperCase();
+    const parts = upper.split(/[\-\/]+/).filter(Boolean);
+    const hasValidCode = parts.some((p) => VALID_SHORT_DTR_CODES.has(p));
+    if (!hasValidCode) {
+      // Single non-code token shorter than 4 letters (or containing digits like "C2") is watermark noise
+      if (joined.length <= 3 || /\d/.test(joined)) return '';
+    }
+    return joined;
+  }
+
+  // Multi-token remark must contain either a whitelisted code or at least one real 4+ letter word
+  const hasRealWord = cleanedTokens.some((tok) => /^[A-Za-zÑñÁáÉéÍíÓóÚúÜü.'-]{4,}$/.test(tok));
+  const hasKnownCode = cleanedTokens.some((tok) =>
+    tok
+      .toUpperCase()
+      .split(/[\-\/]+/)
+      .some((p) => VALID_SHORT_DTR_CODES.has(p))
+  );
+  if (!hasRealWord && !hasKnownCode) return '';
+
+  // Collapse exact duplicate half-phrases (e.g. "Regular Holiday - Rizal Day Regular Holiday - Rizal Day")
+  const halfDup = joined.match(/^(.{8,}?)\s+\1$/i);
+  if (halfDup) return halfDup[1].trim();
+
+  return joined;
+}
+
 /**
  * Format "HH:MM" (24h) into readable 12-hour format e.g. "7:05 AM" or "4:15 PM".
  */

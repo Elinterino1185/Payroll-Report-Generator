@@ -1,7 +1,12 @@
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createWorker, OEM, type Worker as TesseractWorker } from 'tesseract.js';
 import type { ParsedDtrRecordFromApi } from '../types/dtr';
-import { MONTH_NAMES, normalizeTimeString, repairOutOfOrderDtrPunches } from './dtrEngine';
+import {
+  MONTH_NAMES,
+  normalizeTimeString,
+  repairOutOfOrderDtrPunches,
+  sanitizeDtrRemark,
+} from './dtrEngine';
 
 type ParsedDtrEntryFromApi = ParsedDtrRecordFromApi['entries'][number];
 
@@ -156,20 +161,24 @@ function detectTwoUpCropWidth(canvas: HTMLCanvasElement): number {
   }
   if (rowsSampled === 0) return w;
 
+  // Keep all indices even because colDark is sampled at x += 2 above
+  const even = (n: number) => n & ~1;
   let leftInk = 0;
   let rightInk = 0;
-  const midStart = Math.floor(w * 0.45);
-  const midEnd = Math.floor(w * 0.55);
+  const leftStart = even(Math.floor(w * 0.06));
+  const midStart = even(Math.floor(w * 0.45));
+  const midEnd = even(Math.floor(w * 0.55));
+  const rightEnd = even(Math.floor(w * 0.94));
 
-  for (let x = Math.floor(w * 0.06); x < midStart; x += 2) {
+  for (let x = leftStart; x < midStart; x += 2) {
     leftInk += colDark[x];
   }
-  for (let x = midEnd; x < Math.floor(w * 0.94); x += 2) {
+  for (let x = midEnd; x < rightEnd; x += 2) {
     rightInk += colDark[x];
   }
 
-  const leftCols = (midStart - Math.floor(w * 0.06)) / 2;
-  const rightCols = (Math.floor(w * 0.94) - midEnd) / 2;
+  const leftCols = (midStart - leftStart) / 2;
+  const rightCols = (rightEnd - midEnd) / 2;
   const leftAvg = leftInk / Math.max(1, leftCols * rowsSampled);
   const rightAvg = rightInk / Math.max(1, rightCols * rowsSampled);
 
@@ -177,10 +186,10 @@ function detectTwoUpCropWidth(canvas: HTMLCanvasElement): number {
   if (leftAvg > 0.01 && rightAvg > 0.01) {
     const ratio = Math.min(leftAvg, rightAvg) / Math.max(leftAvg, rightAvg);
     if (ratio > 0.55) {
-      let bestX = Math.floor(w * 0.505);
+      let bestX = even(Math.floor(w * 0.505));
       let minBandInk = Infinity;
-      const searchStart = Math.floor(w * 0.475);
-      const searchEnd = Math.floor(w * 0.525);
+      const searchStart = even(Math.floor(w * 0.475));
+      const searchEnd = even(Math.floor(w * 0.525));
       for (let x = searchStart; x <= searchEnd; x += 2) {
         const band = colDark[x] + (colDark[x - 2] || 0) + (colDark[x + 2] || 0);
         if (band < minBandInk) {
@@ -188,7 +197,7 @@ function detectTwoUpCropWidth(canvas: HTMLCanvasElement): number {
           bestX = x;
         }
       }
-      // Gutter should be near-white (< 3% dark rows across the narrow strip)
+      // Gutter should be near-white (< 4% dark rows across the narrow strip)
       if (minBandInk / (3 * rowsSampled) < 0.04) {
         return Math.min(w, bestX + 6);
       }
@@ -718,12 +727,9 @@ function parseForm48FromOcrWords(
     const contentWords = r.words.filter((w) => w.x0 >= dayColMaxX * 0.78);
     const { times, remainderWords } = extractTimesWithX(contentWords, undertimeMaxX);
 
-    const cleanRemark = remainderWords
-      .map((w) => w.text)
-      .filter((t) => !/^[-–—_|.:;,\s]+$/.test(t) && !/^\d{1,2}$/.test(t))
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+    const cleanRemark = sanitizeDtrRemark(
+      remainderWords.map((w) => w.text).join(' ')
+    );
 
     if (times.length === 0 && (!cleanRemark || DAY_NAME_RE.test(cleanRemark))) {
       continue;
